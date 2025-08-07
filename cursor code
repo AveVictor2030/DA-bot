@@ -1,0 +1,3573 @@
+// === CONFIGURATION ===
+// --- SCRIPT PROPERTIES: You must set these in File > Project Properties > Script Properties ---
+// NOTION_TOKEN: Your Notion integration token.
+// TELEGRAM_BOT_TOKEN: Your Telegram bot token (optional, for notifications).
+// TELEGRAM_CHAT_ID: The chat ID to send notifications to (optional).
+
+const SCRIPT_PROPERTIES = PropertiesService.getScriptProperties();
+const NOTION_TOKEN = SCRIPT_PROPERTIES.getProperty('NOTION_TOKEN');
+const TELEGRAM_BOT_TOKEN = SCRIPT_PROPERTIES.getProperty('TELEGRAM_BOT_TOKEN');
+const TELEGRAM_CHAT_ID = SCRIPT_PROPERTIES.getProperty('TELEGRAM_CHAT_ID');
+
+/**
+ * Sends a message to Telegram
+ */
+function sendTelegramMessage(text) {
+  if (!text) {
+    console.error('Empty message provided to sendTelegramMessage');
+    return;
+  }
+  
+  try {
+    const url = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`;
+    const payload = {
+      method: 'post',
+      payload: {
+        chat_id: TELEGRAM_CHAT_ID,
+        text: text,
+        parse_mode: 'Markdown',
+        disable_web_page_preview: true
+      }
+    };
+    
+    UrlFetchApp.fetch(url, payload);
+    console.log('Telegram message sent successfully');
+    
+  } catch (error) {
+    console.error('Failed to send Telegram message:', error);
+  }
+}
+
+// --- Notion Database IDs ---
+const CONTACTS_DB_ID = '232f02fc538d8003a662e7e99d9eead3'; // Your main Contacts database
+const SOURCES_DB_ID = '232f02fc538d806fbc90e8eba2451e2e';  // Your "Sources" database for lookups
+const DEALS_DB_ID = '1e7f02fc-538d-805b-be88-d37e9664c7e0';    // Your Deals database
+const SALES_DPS_DB_ID = '23bf02fc-538d-80ed-bfc5-fc6b079d5895'; // Your Sales DPS tracking database
+const TASKS_DATABASE_ID = '232f02fc538d806fbc90e8eba2451e2e'; // Your Tasks database
+
+// --- Google Sheet Configuration ---
+const SPREADSHEET_ID = '1K5vvZr-HwpK2XMt9y1q1Sc1Zul7fhC64_kfUqXKiyPk';
+const SHEET_NAME = 'Отчетность по затратам март'; // The name of the sheet with the leads
+const SYNC_STATUS_COLUMN = 13; // Column M for "Sync Status"
+
+
+// === MAIN SYNC FUNCTION ===
+
+/**
+ * Syncs new leads from the Google Sheet to the Notion Contacts database.
+ * This is the main function to be run by the trigger.
+ */
+function syncLeadsToNotion() {
+  console.log('🚀 Starting lead sync from Google Sheet to Notion...');
+  
+  // Get the active sheet instead of looking for a specific name
+  const sheet = SpreadsheetApp.getActiveSheet();
+  console.log('Current sheet:', sheet.getName());
+
+  const dataRange = sheet.getDataRange();
+  const values = dataRange.getValues();
+  const headers = values[0];
+  console.log('Headers found:', headers);
+  
+  const syncStatusCol = headers.indexOf('Sync Status') + 1;
+  const qualifiedCol = headers.indexOf('Qualified') + 1;
+  const nameCol = headers.indexOf('full name') + 1;
+
+  console.log('Column positions:', {
+    syncStatus: syncStatusCol,
+    qualified: qualifiedCol,
+    name: nameCol
+  });
+
+  if (syncStatusCol < 1) {
+    console.error('Sync Status column not found. Please use "Create Clean List" first.');
+    return;
+  }
+
+  // Process rows starting from the second row (index 1)
+  for (let i = 1; i < values.length; i++) {
+    const row = values[i];
+    const syncStatus = row[syncStatusCol - 1];
+    const isQualified = row[qualifiedCol - 1];
+    const fullName = row[nameCol - 1];
+
+    console.log(`\nProcessing row ${i + 1}:`, {
+      name: fullName,
+      qualified: isQualified,
+      syncStatus: syncStatus
+    });
+
+    // Skip if no name, already processed, or not qualified
+    if (!fullName || 
+        syncStatus === 'Synced' || 
+        syncStatus === 'Skipped (Duplicate)' ||
+        isQualified !== 'Yes') {
+      console.log(`Skipping row ${i + 1}. Reason:`, {
+        noName: !fullName,
+        alreadySynced: syncStatus === 'Synced',
+        isDuplicate: syncStatus === 'Skipped (Duplicate)',
+        notQualified: isQualified !== 'Yes'
+      });
+      if (isQualified !== 'Yes' && !syncStatus) {
+        sheet.getRange(i + 1, syncStatusCol)
+             .setValue('Skipped (Not Qualified)');
+      }
+      continue;
+    }
+    
+    console.log(`Processing qualified lead ${i + 1}: ${fullName}`);
+
+    try {
+      // 1. Prevent Duplicates: Check if contact already exists in Notion
+      console.log('Checking for duplicates in Notion...');
+      const existingContact = findContactByName(fullName);
+      if (existingContact) {
+        console.log(`Duplicate found in Notion:`, existingContact);
+        sheet.getRange(i + 1, syncStatusCol).setValue('Skipped (Duplicate)');
+        continue;
+      }
+
+      // 2. Prepare Notion page properties from sheet data
+      console.log('Building Notion properties...');
+      const notionProperties = buildNotionProperties(row, headers);
+      console.log('Notion properties:', notionProperties);
+      
+      // 3. Create the page in Notion
+      console.log('Creating page in Notion...');
+      const createResponse = createNotionPage(CONTACTS_DB_ID, notionProperties);
+      const responseCode = createResponse.getResponseCode();
+      const responseBody = createResponse.getContentText();
+      
+      console.log('Notion API response:', {
+        code: responseCode,
+        body: responseBody
+      });
+      
+      if (responseCode === 200) {
+        console.log(`✅ Successfully synced "${fullName}" to Notion.`);
+        sheet.getRange(i + 1, syncStatusCol).setValue('Synced');
+      } else {
+        const errorMsg = JSON.parse(responseBody).message;
+        console.error(`❌ Failed to sync "${fullName}". Error: ${errorMsg}`);
+        sheet.getRange(i + 1, syncStatusCol).setValue(`Error: ${errorMsg}`);
+      }
+
+    } catch (e) {
+      console.error(`An unexpected error occurred for row ${i + 1} (${fullName}):`, e);
+      sheet.getRange(i + 1, syncStatusCol).setValue(`Error: ${e.message}`);
+    }
+  }
+  console.log('✅ Lead sync process completed.');
+}
+
+
+// === NOTION HELPER FUNCTIONS ===
+
+/**
+ * Constructs the property payload for a new Notion page from a sheet row.
+ * @param {Array} row The array of values for the current row.
+ * @param {Array} headers The array of header values.
+ * @return {Object} The Notion properties object.
+ */
+function buildNotionProperties(row, headers) {
+  const getVal = (colName) => row[headers.indexOf(colName)] || '';
+  
+  // 1. Compile the "brief" field from the conversation log
+  const briefContent = 
+    `Conversation Log:\n` +
+    `User: ${getVal('user_input 1 (user needs)')}\n` +
+    `AI: ${getVal('chatgpt_response 1')}\n` +
+    `User: ${getVal('user_input 2')}\n` +
+    `AI: ${getVal('chatgpt_response 2')}\n` +
+    `User: ${getVal('user_input 3')}\n\n` +
+    `IG: ${getVal('IG username')}\n` +
+    `Followers: ${getVal('how many followers')}`;
+  
+  const properties = {
+    // Title field should be lowercase 'name'
+    'name': { 
+      title: [{ text: { content: getVal('full name') } }] 
+    },
+    'brief': { 
+      rich_text: [{ text: { content: briefContent } }] 
+    },
+    'source': { 
+      select: { 
+        name: getVal('lead source').toLowerCase() || 'unknown'
+      } 
+    },
+    'Last Contacted Date': { 
+      date: { 
+        start: getVal('date') || new Date().toISOString().split('T')[0]
+      } 
+    }
+  };
+
+  // Add email if it exists
+  const email = getVal('Preffered method of communication');
+  if (email && email.includes('@')) {
+    properties['email'] = { email: email };
+  }
+
+  // Add Instagram as URL if it exists
+  const instagram = getVal('IG username');
+  if (instagram) {
+    properties['instagram link'] = { 
+      url: instagram.startsWith('http') ? instagram : `https://instagram.com/${instagram.replace('@', '')}`
+    };
+  }
+
+  // Add followers count if it exists
+  const followers = getVal('how many followers');
+  if (followers) {
+    let followersNum;
+    if (typeof followers === 'number') {
+      followersNum = followers;
+    } else {
+      // If it's a string, extract numbers from it
+      followersNum = parseInt(String(followers).replace(/[^0-9]/g, '')) || 0;
+    }
+    properties['how many followers'] = { number: followersNum };
+  }
+
+  // Add preferred communication method if it exists
+  const commMethod = getVal('Preffered method of communication');
+  if (commMethod && !commMethod.includes('@')) { // If it's not an email
+    properties['Preffered method of communication'] = {
+      select: { name: commMethod }
+    };
+  }
+
+  console.log('Built Notion properties:', properties);
+  return properties;
+}
+
+/**
+ * Finds an existing contact in Notion by their full name.
+ * @param {string} name The name to search for.
+ * @return {Object|null} The Notion page object if found, otherwise null.
+ */
+function findContactByName(name) {
+  const payload = {
+    filter: {
+      property: 'Name',
+      title: { equals: name }
+    }
+  };
+  const results = queryNotionDb(CONTACTS_DB_ID, payload);
+  return results.length > 0 ? results[0] : null;
+}
+
+/**
+ * Creates a new page in a Notion database.
+ * @param {string} databaseId The ID of the target database.
+ * @param {Object} properties The properties payload for the new page.
+ * @return {HTTPResponse} The response from the UrlFetchApp call.
+ */
+function createNotionPage(databaseId, properties) {
+  return UrlFetchApp.fetch("https://api.notion.com/v1/pages", {
+    method: "post",
+    headers: {
+      "Authorization": `Bearer ${NOTION_TOKEN}`,
+      "Notion-Version": "2022-06-28",
+      "Content-Type": "application/json"
+    },
+    payload: JSON.stringify({ parent: { database_id: databaseId }, properties }),
+    muteHttpExceptions: true
+  });
+}
+
+/**
+ * A generic helper to query a Notion database.
+ * @param {string} databaseId The ID of the database to query.
+ * @param {Object} payload The query payload (e.g., filters, sorts).
+ * @return {Array} An array of page results.
+ */
+function queryNotionDb(databaseId, payload) {
+  const res = UrlFetchApp.fetch(`https://api.notion.com/v1/databases/${databaseId}/query`, {
+    method: 'post',
+    headers: {
+      "Authorization": `Bearer ${NOTION_TOKEN}`,
+      "Notion-Version": "2022-06-28",
+      "Content-Type": "application/json"
+    },
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
+  const responseText = res.getContentText();
+  if (res.getResponseCode() !== 200) {
+      console.error(`Notion query failed: ${responseText}`);
+      return [];
+  }
+  return JSON.parse(responseText).results;
+}
+
+
+// === DPS & OPS TRACKING FUNCTIONS ===
+
+const DEAL_STALE_DAYS = 3;
+const DAILY_DPS_TARGET = 25;
+
+/**
+ * Returns aggregate OPS metrics for today (emails, resolved, tasks, score)
+ */
+function getTodayOpsMetrics() {
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const emailSheet = ss.getSheetByName('Email Activity Log');
+  const dateStr = new Date().toISOString().split('T')[0];
+  let opsEmails = 0, opsResolved = 0;
+  if (emailSheet) {
+    const rows = emailSheet.getDataRange().getValues().slice(1);
+    rows.forEach(r => {
+      if (r[0] === dateStr && r[5] === PERFORMANCE_CONFIG.TAGS.OPS) {
+        opsEmails++;
+        if (r[6] === 'Resolved') opsResolved++;
+      }
+    });
+  }
+  // Ops tasks completed (sum for all members)
+  let opsTasks = 0;
+  Object.values(TEAM_CONFIG.MEMBERS).forEach(m => {
+    opsTasks += getCompletedOpsTasks(dateStr, m.email);
+  });
+  const opsScore = calculateOPSScore({
+    opsEmails: opsEmails,
+    opsResolved: opsResolved,
+    opsTasksCompleted: opsTasks
+  });
+  return { opsEmails, opsResolved, opsTasks, opsScore };
+}
+
+/**
+ * Returns array of names of qualified leads created today
+ */
+function getTodayQualifiedLeads() {
+  const today = new Date().toISOString().split('T')[0];
+  const response = queryNotionDb(CONTACTS_DB_ID, {
+    filter: {
+      and: [
+        { property: 'Created time', created_time: { equals: today } },
+        { property: 'source', select: { is_not_empty: true } }
+      ]
+    }
+  });
+  return response.map(p => p.properties.name?.title?.[0]?.plain_text || p.properties.Name?.title?.[0]?.plain_text || 'Unnamed');
+}
+
+/**
+ * Gets metrics from Contacts database
+ */
+function getContactMetrics(dateStr) {
+  // Query for contacts created on the specified date
+  const response = queryNotionDb(CONTACTS_DB_ID, {
+    filter: {
+      property: "Created time",
+      created_time: {
+        equals: dateStr  // Changed from on_or_after to equals
+      }
+    }
+  });
+
+  let qualified = 0;
+  let nonQualified = 0;
+
+  response.forEach(page => {
+    // Check qualification based on source
+    const source = page.properties.source?.select?.name;
+    if (source) {
+      qualified++;
+    } else {
+      nonQualified++;
+    }
+  });
+
+  console.log(`Contact metrics for ${dateStr}:`, {
+    qualified,
+    nonQualified,
+    total: response.length
+  });
+
+  return {
+    total: response.length,
+    qualified: qualified,
+    nonQualified: nonQualified
+  };
+}
+
+/**
+ * Configuration for team members
+ */
+const TEAM_CONFIG = {
+  MEMBERS: {
+    VICTOR: {
+      email: Session.getActiveUser().getEmail(), // Your email
+      name: 'Victor'
+    },
+    ANNA: {
+      email: 'anna@example.com', // Replace with Anna's actual email
+      name: 'Anna'
+    }
+  }
+};
+
+/**
+ * Gets deal metrics for a specific team member
+ */
+function getDealMetricsForMember(dateStr, memberEmail) {
+  // Get existing Notion metrics
+  const response = queryNotionDb(DEALS_DB_ID, {
+    filter: {
+      and: [
+        {
+          property: "Last Updated (time)",
+          last_edited_time: {
+            equals: dateStr
+          }
+        },
+        {
+          property: "Assigned To",
+          email: {
+            equals: memberEmail
+          }
+        }
+      ]
+    }
+  });
+
+  let outboundEmails = 0;
+  let inboundReplies = 0;
+  let proposalsSent = 0;
+  let dealsWon = 0;
+
+  response.forEach(page => {
+    const status = page.properties['deal status']?.status?.name;
+    if (status) {
+      const statusLower = status.toLowerCase();
+      const lastEditTime = new Date(page.last_edited_time).toISOString().split('T')[0];
+      if (lastEditTime === dateStr) {
+        if (statusLower === 'email sent') outboundEmails++;
+        if (statusLower === 'new inbound lead') inboundReplies++;
+        if (statusLower === 'proposal') proposalsSent++;
+        if (statusLower === 'won') dealsWon++;
+      }
+    }
+  });
+
+  // Add Gmail activity for this member
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const emailSheet = ss.getSheetByName('Email Activity Log');
+  if (emailSheet) {
+    const data = emailSheet.getDataRange().getValues();
+    const memberName = Object.values(TEAM_CONFIG.MEMBERS).find(m => m.email === memberEmail)?.name;
+    
+    data.slice(1).forEach(row => {
+      if (row[0] === dateStr && row[2] === memberName) {
+        outboundEmails += row[3]; // Outbound count
+        inboundReplies += row[4]; // Inbound count
+        
+        // Mark as synced
+        const rowIndex = data.indexOf(row) + 1;
+        emailSheet.getRange(rowIndex, 7).setValue('Yes');
+      }
+    });
+  }
+
+  return {
+    outboundEmails: outboundEmails,
+    inboundReplies: inboundReplies,
+    proposalsSent: proposalsSent,
+    dealsWon: dealsWon
+  };
+}
+
+/**
+ * Modified getDealMetrics to get combined team metrics
+ */
+function getDealMetrics(dateStr) {
+  let totalMetrics = {
+    outboundEmails: 0,
+    inboundReplies: 0,
+    proposalsSent: 0,
+    dealsWon: 0
+  };
+
+  // Get metrics for each team member
+  Object.values(TEAM_CONFIG.MEMBERS).forEach(member => {
+    const memberMetrics = getDealMetricsForMember(dateStr, member.email);
+    totalMetrics.outboundEmails += memberMetrics.outboundEmails;
+    totalMetrics.inboundReplies += memberMetrics.inboundReplies;
+    totalMetrics.proposalsSent += memberMetrics.proposalsSent;
+    totalMetrics.dealsWon += memberMetrics.dealsWon;
+  });
+
+  return totalMetrics;
+}
+
+/**
+ * Gets DPS metrics for a specific date
+ */
+function getDPSMetrics(date = new Date()) {
+  // Ensure we're using today's date in correct timezone
+  const today = new Date();
+  const dateStr = today.toISOString().split('T')[0];
+  console.log('Getting metrics for date:', dateStr);
+  console.log(`Getting DPS metrics for ${dateStr}`);
+  
+  // Get contacts metrics
+  const contactMetrics = getContactMetrics(dateStr);
+  console.log('Contact metrics:', contactMetrics);
+  
+  // Get deals metrics
+  const dealMetrics = getDealMetrics(dateStr);
+  console.log('Deal metrics:', dealMetrics);
+  
+  // Calculate total DPS with new point values
+  const totalDPS = (
+    contactMetrics.qualified * 1 +       // Qualified contact = 1 point
+    contactMetrics.nonQualified * 0.01 + // Non-qualified contact = 0.01 points
+    dealMetrics.outboundEmails * 0.1 +   // Outbound email = 0.1 points
+    dealMetrics.inboundReplies * 0.1 +   // Inbound reply = 0.1 points
+    dealMetrics.proposalsSent * 10 +     // Proposal sent = 10 points
+    dealMetrics.dealsWon * 100           // Won deal = 100 points
+  );
+  
+  return {
+    date: dateStr,
+    contacts: contactMetrics,
+    deals: dealMetrics,
+    totalDPS: Math.round(totalDPS * 100) / 100, // Round to 2 decimal places
+    breakdown: {
+      qualifiedPoints: contactMetrics.qualified * 1,
+      nonQualifiedPoints: contactMetrics.nonQualified * 0.01,
+      outboundPoints: dealMetrics.outboundEmails * 0.1,
+      inboundPoints: dealMetrics.inboundReplies * 0.1,
+      proposalPoints: dealMetrics.proposalsSent * 10,
+      wonPoints: dealMetrics.dealsWon * 100
+    }
+  };
+}
+
+/**
+ * Gets the next day's date string
+ */
+function getNextDay(dateStr) {
+  const date = new Date(dateStr);
+  date.setDate(date.getDate() + 1);
+  return date.toISOString().split('T')[0];
+}
+
+/**
+ * Updates DPS in the Sales DPS database
+ */
+function updateDPSDatabase(metrics) {
+  console.log('Updating DPS database for date:', metrics.date);
+  
+  // Build detailed summary of today's activity
+  const summaryParts = [];
+  
+  // Contacts
+  if (metrics.contacts.qualified > 0) summaryParts.push(`👥 ${metrics.contacts.qualified} qualified`);
+  if (metrics.contacts.nonQualified > 0) summaryParts.push(`${metrics.contacts.nonQualified} non-qualified`);
+  
+  // Deals & Emails
+  if (metrics.deals.proposalsSent > 0) summaryParts.push(`📋 ${metrics.deals.proposalsSent} proposals`);
+  if (metrics.deals.dealsWon > 0) summaryParts.push(`🏆 ${metrics.deals.dealsWon} won`);
+  if (metrics.deals.outboundEmails > 0) summaryParts.push(`📤 ${metrics.deals.outboundEmails} outbound`);
+  if (metrics.deals.inboundReplies > 0) summaryParts.push(`📥 ${metrics.deals.inboundReplies} replies`);
+  
+  // OPS tasks if available
+  if (metrics.deals.taggedEmails > 0) summaryParts.push(`⚡ ${metrics.deals.taggedEmails} OPS`);
+  
+  // Total DPS
+  const dpsEmoji = metrics.totalDPS >= 25 ? '🎯' : '📊';
+  const summary = `${dpsEmoji} DPS ${metrics.totalDPS} | ${summaryParts.join(' | ')}`;
+  
+  const properties = {
+    'Name': {
+      title: [{ text: { content: summary } }]
+    },
+    'Date': {
+      date: { start: metrics.date }
+    },
+    'Total DPS': {
+      number: metrics.totalDPS
+    },
+    'Qualified Contacts': {
+      number: metrics.contacts.qualified
+    },
+    'Non-Qualified Contacts': {
+      number: metrics.contacts.nonQualified
+    },
+    'Outbound Emails': {
+      number: metrics.deals.outboundEmails
+    },
+    'Inbound Replies': {
+      number: metrics.deals.inboundReplies
+    },
+    'Proposals Sent': {
+      number: metrics.deals.proposalsSent
+    },
+    'Deals Won': {
+      number: metrics.deals.dealsWon
+    },
+    // Point breakdowns for visualization
+    'Qualified Points': {
+      number: metrics.breakdown.qualifiedPoints
+    },
+    'Non-Qualified Points': {
+      number: metrics.breakdown.nonQualifiedPoints
+    },
+    'Outbound Points': {
+      number: metrics.breakdown.outboundPoints
+    },
+    'Inbound Points': {
+      number: metrics.breakdown.inboundPoints
+    },
+    'Proposal Points': {
+      number: metrics.breakdown.proposalPoints
+    },
+    'Won Points': {
+      number: metrics.breakdown.wonPoints
+    }
+  };
+
+  console.log('Prepared properties for Notion:', properties);
+
+  try {
+    // First check if entry exists for this date
+    console.log('Checking for existing entry...');
+    const existingEntry = queryNotionDb(SALES_DPS_DB_ID, {
+      filter: {
+        property: 'Date',
+        date: { equals: metrics.date }
+      }
+    });
+
+    let response;
+    if (existingEntry.length > 0) {
+      console.log('Found existing entry, updating...');
+      response = updateNotionPage(existingEntry[0].id, properties);
+    } else {
+      console.log('No existing entry found, creating new...');
+      response = createNotionPage(SALES_DPS_DB_ID, properties);
+    }
+
+    const responseCode = response.getResponseCode();
+    const responseBody = response.getContentText();
+    
+    if (responseCode === 200) {
+      console.log('Successfully updated DPS database');
+      return true;
+    } else {
+      console.error('Failed to update DPS database:', responseBody);
+      throw new Error(`Notion API returned ${responseCode}: ${responseBody}`);
+    }
+
+  } catch (error) {
+    console.error('Error updating DPS database:', error);
+    throw error;
+  }
+}
+
+/**
+ * Updates a Notion page
+ */
+function updateNotionPage(pageId, properties) {
+  return UrlFetchApp.fetch(`https://api.notion.com/v1/pages/${pageId}`, {
+    method: 'patch',
+    headers: {
+      "Authorization": `Bearer ${NOTION_TOKEN}`,
+      "Notion-Version": "2022-06-28",
+      "Content-Type": "application/json"
+    },
+    payload: JSON.stringify({ properties }),
+    muteHttpExceptions: true
+  });
+}
+
+
+// === AUTOMATION SETUP ===
+
+/**
+ * Creates the time-based trigger to run the sync automatically.
+ * Run this function once from the script editor to activate the automation.
+ */
+function setupSyncTrigger() {
+  // First, delete any existing triggers for this function to avoid duplicates
+  const triggers = ScriptApp.getProjectTriggers();
+  triggers.forEach(trigger => {
+    if (trigger.getHandlerFunction() === 'syncLeadsToNotion') {
+      ScriptApp.deleteTrigger(trigger);
+    }
+  });
+
+  // Create a new trigger to run every 4 hours
+  ScriptApp.newTrigger('syncLeadsToNotion')
+    .timeBased()
+    .everyHours(4)
+    .create();
+
+  console.log('✅ Sync trigger created successfully. The script will run automatically every 4 hours.');
+} 
+
+/**
+ * Sets up all DPS tracking triggers
+ */
+function setupDPSTracking() {
+  try {
+    console.log('Setting up DPS tracking...');
+    
+    // Delete existing triggers
+    const triggers = ScriptApp.getProjectTriggers();
+    triggers.forEach(trigger => {
+      if (['sendDailyDPSReport', 'trackDPSHourly'].includes(trigger.getHandlerFunction())) {
+        ScriptApp.deleteTrigger(trigger);
+        console.log(`Deleted existing trigger: ${trigger.getHandlerFunction()}`);
+      }
+    });
+
+    // Create business hours report trigger (every 3 hours from 9 AM to 6 PM)
+    [9, 12, 15, 18].forEach(hour => {
+      ScriptApp.newTrigger('sendDetailedDPSReport')
+        .timeBased()
+        .atHour(hour)
+        .everyDays(1)
+        .create();
+      console.log(`Created report trigger for ${hour}:00`);
+    });
+    
+    // Keep daily summary at 9 PM
+    ScriptApp.newTrigger('sendDailyDPSReport')
+      .timeBased()
+      .atHour(21)
+      .everyDays(1)
+      .create();
+    console.log('Created daily summary trigger (9 PM)');
+
+    // Pipeline cleanup trigger (daily 3 AM)
+    ScriptApp.newTrigger('moveStaleHighIntentDeals')
+      .timeBased()
+      .atHour(3)
+      .everyDays(1)
+      .create();
+    console.log('Created pipeline cleanup trigger (3 AM)');
+
+    // Create 10-minute tracking trigger
+    ScriptApp.newTrigger('trackDPSHourly')
+      .timeBased()
+      .everyMinutes(10)
+      .create();
+    console.log('Created 10-minute tracking trigger');
+
+    const successMessage = '✅ DPS Tracking Setup Complete!\n\n' +
+                         '• DPS tracking every 10 minutes (9 AM - 9 PM)\n' +
+                         '• Every 2 hours outside business hours\n' +
+                         '• Daily report at 9 PM\n' +
+                         '• Telegram notifications enabled';
+    
+    console.log(successMessage);
+    
+    // Try to show UI alert if possible
+    try {
+      const ui = SpreadsheetApp.getUi();
+      ui.alert('Success', successMessage, ui.ButtonSet.OK);
+    } catch (e) {
+      // Running from editor or trigger, already logged above
+    }
+
+  } catch (error) {
+    console.error('Failed to setup DPS tracking:', error);
+    if (ui) ui.alert('Error',
+             'Failed to setup tracking: ' + error.toString(),
+             ui.ButtonSet.OK);
+  }
+}
+
+/**
+ * Tracks DPS hourly and sends notifications for significant events
+ */
+function moveStaleHighIntentDeals() {
+  try {
+    const cutoffDate = new Date(Date.now() - DEAL_STALE_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    const staleDeals = queryNotionDb(DEALS_DB_ID, {
+      filter: {
+        and: [
+          { property: 'deal status', status: { equals: 'high intent' } },
+          { property: 'Last Updated (time)', date: { before: cutoffDate } }
+        ]
+      }
+    });
+
+    if (staleDeals.length === 0) {
+      console.log('No stale high-intent deals');
+      return;
+    }
+
+    staleDeals.forEach(deal => {
+      updateNotionPage(deal.id, {
+        'deal status': { status: { name: 'fading' } }
+      });
+    });
+
+    sendTelegramMessage(`🤖 *Pipeline Cleanup*\nMoved ${staleDeals.length} high-intent deal(s) to *fading* (>${DEAL_STALE_DAYS} days inactive).`);
+    console.log('Moved', staleDeals.length, 'stale deals to fading');
+  } catch (e) {
+    console.error('moveStaleHighIntentDeals failed:', e);
+  }
+}
+
+function trackDPSHourly() {
+  try {
+    const now = new Date();
+    const hour = now.getHours();
+    
+    // Check if we should run based on time
+    if (hour >= 9 && hour < 21) {
+      console.log('Running DPS tracking (business hours)...');
+    } else {
+      // Outside business hours, only run every 2 hours
+      if (now.getMinutes() !== 0 || hour % 2 !== 0) {
+        console.log('Skipping DPS tracking (outside business hours)...');
+        return;
+      }
+      console.log('Running DPS tracking (after hours)...');
+    }
+    
+    // Get current metrics
+    const metrics = getDPSMetrics(new Date());
+    // Celebrate reaching daily DPS target once per day
+    try {
+      const props = PropertiesService.getScriptProperties();
+      const todayStr = new Date().toISOString().split('T')[0];
+      if (metrics.totalDPS >= DAILY_DPS_TARGET && props.getProperty('DPS_CELEBRATED') !== todayStr) {
+        sendTelegramMessage(`🎉 *Daily DPS Target Reached!*\n\nCurrent DPS: ${metrics.totalDPS}`);
+        props.setProperty('DPS_CELEBRATED', todayStr);
+      }
+    } catch(e) {
+      console.error('Celebration check failed:', e);
+    }
+    
+    // Check if there are any changes before updating
+    const hasChanges = checkForDPSChanges(metrics);
+    
+    if (hasChanges) {
+      console.log('Changes detected, updating reports...');
+      // Update Notion and Spreadsheet
+      updateDPSDatabase(metrics);
+      generateDailyPerformanceReport();
+    } else {
+      console.log('No changes detected, skipping updates...');
+    }
+    
+    // Check for significant events and deal status changes
+    // Calculate deltas compared to last recorded metrics
+    const prevMetrics = getLastDPSMetrics();
+    const deltaProposals = metrics.deals.proposalsSent - prevMetrics.deals.proposalsSent;
+    const deltaQualified = metrics.contacts.qualified - prevMetrics.contacts.qualified;
+
+    // Initialize notifications list
+    const notifications = [];
+    
+    // Get deals with status changes
+    const dateStr = new Date().toISOString().split('T')[0];
+    const dealsResponse = queryNotionDb(DEALS_DB_ID, {
+      filter: {
+        property: "Last Updated (time)",
+        date: {
+          equals: dateStr
+        }
+      }
+    });
+    
+    // Helper to get deal title
+    function getDealTitle(page){
+      for (const key in page.properties){
+        const prop = page.properties[key];
+        if (prop.type === 'title' && prop.title && prop.title.length){
+          return prop.title[0].plain_text || prop.title[0].text?.content || 'Unnamed Deal';
+        }
+      }
+      return 'Unnamed Deal';
+    }
+    // Track status changes
+    console.log('Deals response:', JSON.stringify(dealsResponse.slice(0, 1), null, 2));
+    
+    dealsResponse.forEach(deal => {
+      console.log('Deal properties:', Object.keys(deal.properties));
+      const status = deal.properties['deal status']?.status?.name;
+      console.log('Deal status:', status);
+      const dealName = getDealTitle(deal);
+      
+      if (status) {
+        const statusLower = status.toLowerCase();
+        if (statusLower === 'high intent') {
+          notifications.push(`🔥 Deal "*${dealName}*" moved to *High Intent*!`);
+        }
+        if (statusLower === 'proposal') {
+          notifications.push(`📋 Proposal sent: *${dealName}* (+10 pts)`);
+        }
+        if (statusLower === 'won') {
+          notifications.push(`🏆 Deal won: *${dealName}* (+100 pts)`);
+        }
+        if (statusLower === 'fading') {
+          notifications.push(`🕰️ Deal *${dealName}* marked as Fading. Follow-up needed.`);
+        }
+      }
+    });
+    
+    // Add DPS-related notifications based on changes since last update
+    if (deltaProposals > 0) {
+      notifications.push(`📊 ${deltaProposals} new proposal(s) sent (+${deltaProposals * 10} pts)`);
+    }
+    
+    // Deals won are already covered via status-change notifications
+    
+    if (deltaQualified > 0) {
+      const leads = getTodayQualifiedLeads();
+      const list = leads.length > deltaQualified ? leads.slice(-deltaQualified).join(', ') : leads.join(', ');
+      notifications.push(`✨ ${deltaQualified} new qualified lead(s): ${list} (+${deltaQualified} pts)`);
+    }
+    
+    // Always send hourly summary letter if applicable
+    maybeSendGeneralsLetter(metrics);
+
+    // Send notifications if there are significant events at the top of the hour
+    if (now.getMinutes() === 0 && notifications.length > 0) {
+      const message = 
+        `🎯 *Status & DPS Update*\n\n` +
+        notifications.join('\n') +
+        `\n\n📊 Today's DPS: ${metrics.totalDPS}`;
+      
+      sendTelegramMessage(message);
+    }
+    
+  } catch (error) {
+    console.error('Hourly tracking failed:', error);
+  }
+}
+
+/**
+ * Sends daily DPS report to Telegram
+ */
+function sendDailyDPSReport() {
+  try {
+    console.log('Generating daily DPS report...');
+    
+    // Get today's metrics
+    const metrics = getDPSMetrics(new Date());
+    
+    // Get yesterday's metrics for comparison
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const yesterdayMetrics = getDPSMetrics(yesterday);
+    
+    // Calculate change
+    const dpsChange = metrics.totalDPS - yesterdayMetrics.totalDPS;
+    const changeEmoji = dpsChange >= 0 ? '📈' : '📉';
+    const changeText = dpsChange >= 0 ? `+${dpsChange}` : dpsChange;
+    
+    // Build report message
+    const message = 
+      `🎯 *Daily DPS Report*\n\n` +
+      `📊 Today's Score: ${metrics.totalDPS} (${changeEmoji} ${changeText})\n\n` +
+      `*Activity Breakdown:*\n` +
+      `• 🏆 Deals Won: ${metrics.deals.dealsWon} (+${metrics.breakdown.wonPoints}pts)\n` +
+      `• 📋 Proposals: ${metrics.deals.proposalsSent} (+${metrics.breakdown.proposalPoints}pts)\n` +
+      `• ✨ Qualified Leads: ${metrics.contacts.qualified} (+${metrics.breakdown.qualifiedPoints}pts)\n` +
+      `• 📧 Outbound: ${metrics.deals.outboundEmails} (+${metrics.breakdown.outboundPoints}pts)\n` +
+      `• 📥 Inbound: ${metrics.deals.inboundReplies} (+${metrics.breakdown.inboundPoints}pts)\n\n` +
+      `*Tomorrow's Targets:*\n` +
+      `• Send 5+ outbound emails (${5 * 0.1} pts)\n` +
+      `• Qualify 3+ leads (${3 * 1} pts)\n` +
+      `• Send 1+ proposal (${1 * 10} pts)\n` +
+      `• Close 1+ deal (${1 * 100} pts)\n\n` +
+      `Target DPS: ${metrics.totalDPS + 113.5}`;
+    
+    sendTelegramMessage(message);
+    
+  } catch (error) {
+    console.error('Daily report failed:', error);
+  }
+}
+
+// === NOTION QUICK-CREATE HELPERS ===
+function createNotionTask(taskName, typeName) {
+  try {
+    const props = {
+      Task: { 
+        title: [{ 
+          text: { content: taskName } 
+        }] 
+      },
+      status: { 
+        status: { name: "completed" } 
+      },
+      Tags: { 
+        multi_select: [{ 
+          name: typeName.toLowerCase() 
+        }] 
+      }
+    };
+    createNotionPage(TASKS_DATABASE_ID, props);
+  } catch (e) {
+    console.error('createNotionTask error:', e);
+  }
+}
+
+function createNotionContact(name) {
+  try {
+    const props = {
+      name: { 
+        title: [{ 
+          text: { content: name } 
+        }] 
+      },
+      source: { 
+        select: { name: "manual" } 
+      }
+    };
+    createNotionPage(CONTACTS_DB_ID, props);
+  } catch (e) {
+    console.error('createNotionContact error:', e);
+  }
+}
+// === SPREADSHEET UI FUNCTIONS ===
+
+/**
+ * Checks the Notion database structure and compares it with what we're trying to send
+ */
+function checkNotionDatabaseStructure() {
+  const ui = SpreadsheetApp.getUi();
+  
+  try {
+    console.log('Checking Notion database structure...');
+    
+    // Get database structure
+    const response = UrlFetchApp.fetch(`https://api.notion.com/v1/databases/${CONTACTS_DB_ID}`, {
+      method: 'get',
+      headers: {
+        "Authorization": `Bearer ${NOTION_TOKEN}`,
+        "Notion-Version": "2022-06-28"
+      },
+      muteHttpExceptions: true
+    });
+    
+    const responseCode = response.getResponseCode();
+    const responseText = response.getContentText();
+    
+    if (responseCode === 200) {
+      const dbInfo = JSON.parse(responseText);
+      const properties = dbInfo.properties;
+      
+      // Create a readable list of properties
+      let propertyList = 'Current Notion Database Fields:\n\n';
+      for (const [name, prop] of Object.entries(properties)) {
+        propertyList += `• ${name} (${prop.type})\n`;
+      }
+      
+      // List what we're trying to send
+      propertyList += '\nFields we\'re trying to send:\n\n';
+      propertyList += '• Name (title)\n';
+      propertyList += '• brief (rich_text)\n';
+      propertyList += '• source (select)\n';
+      propertyList += '• date (date)\n';
+      propertyList += '• email (email)\n';
+      propertyList += '• instagram (rich_text)\n';
+      propertyList += '• followers (number)\n';
+      
+      ui.alert('Notion Database Structure',
+               propertyList,
+               ui.ButtonSet.OK);
+               
+      console.log('Database properties:', properties);
+      
+    } else {
+      throw new Error(`API returned ${responseCode}: ${responseText}`);
+    }
+    
+  } catch (error) {
+    if (ui) ui.alert('Error',
+             `Failed to check database structure:\n\n${error.toString()}\n\n` +
+             `Please check your Notion token and database ID.`,
+             ui.ButtonSet.OK);
+    console.error('Database structure check failed:', error);
+  }
+}
+
+/**
+ * Checks the DPS database structure in Notion
+ */
+function checkDPSDatabaseStructure() {
+  const ui = SpreadsheetApp.getUi();
+  
+  try {
+    console.log('Checking DPS database structure...');
+    
+    // Get database structure
+    const response = UrlFetchApp.fetch(`https://api.notion.com/v1/databases/${SALES_DPS_DB_ID}`, {
+      method: 'get',
+      headers: {
+        "Authorization": `Bearer ${NOTION_TOKEN}`,
+        "Notion-Version": "2022-06-28"
+      },
+      muteHttpExceptions: true
+    });
+    
+    const responseCode = response.getResponseCode();
+    const responseText = response.getContentText();
+    
+    if (responseCode === 200) {
+      const dbInfo = JSON.parse(responseText);
+      const properties = dbInfo.properties;
+      
+      // Required fields for DPS tracking
+      const requiredFields = {
+        'Date': 'date',
+        'Total DPS': 'number',
+        'Qualified Contacts': 'number',
+        'Non-Qualified Contacts': 'number',
+        'Outbound Emails': 'number',
+        'Inbound Replies': 'number',
+        'Proposals Sent': 'number',
+        'Deals Won': 'number',
+        // Point breakdowns for visualization
+        'Qualified Points': 'number',
+        'Non-Qualified Points': 'number',
+        'Outbound Points': 'number',
+        'Inbound Points': 'number',
+        'Proposal Points': 'number',
+        'Won Points': 'number'
+      };
+      
+      // Check what's missing
+      let missingFields = [];
+      let wrongTypes = [];
+      
+      for (const [fieldName, requiredType] of Object.entries(requiredFields)) {
+        if (!properties[fieldName]) {
+          missingFields.push(`${fieldName} (${requiredType})`);
+        } else if (properties[fieldName].type !== requiredType) {
+          wrongTypes.push(`${fieldName} should be ${requiredType}, is ${properties[fieldName].type}`);
+        }
+      }
+      
+      // Create message
+      let message = '📊 DPS Database Structure Check\n\n';
+      
+      if (missingFields.length === 0 && wrongTypes.length === 0) {
+        message += '✅ All required fields are present and correctly configured!\n\n';
+      } else {
+        message += '⚠️ Some adjustments needed:\n\n';
+        
+        if (missingFields.length > 0) {
+          message += '❌ Missing Fields:\n';
+          missingFields.forEach(field => message += `• ${field}\n`);
+          message += '\n';
+        }
+        
+        if (wrongTypes.length > 0) {
+          message += '⚠️ Wrong Field Types:\n';
+          wrongTypes.forEach(field => message += `• ${field}\n`);
+          message += '\n';
+        }
+      }
+      
+      message += 'For visualization in Notion, you can:\n';
+      message += '1. Use "Total DPS" in a line graph for daily progress\n';
+      message += '2. Create a bar chart comparing different point sources\n';
+      message += '3. Set up a running total formula for weekly/monthly totals\n';
+      message += '4. Use filters to see specific date ranges\n';
+      
+      ui.alert('DPS Database Structure',
+               message,
+               ui.ButtonSet.OK);
+               
+    } else {
+      throw new Error(`API returned ${responseCode}: ${responseText}`);
+    }
+    
+  } catch (error) {
+    if (ui) ui.alert('Error',
+             `Failed to check DPS database structure:\n\n${error.toString()}\n\n` +
+             `Please check your Notion token and database ID.`,
+             ui.ButtonSet.OK);
+    console.error('DPS database structure check failed:', error);
+  }
+}
+
+/**
+ * Creates required properties in the DPS database
+ */
+function setupDPSDatabase() {
+  let ui;
+  try { ui = SpreadsheetApp.getUi(); } catch (e) { ui = null; }
+  
+  try {
+    console.log('Setting up DPS database properties...');
+    
+    // First, get current database structure
+    const response = UrlFetchApp.fetch(`https://api.notion.com/v1/databases/${SALES_DPS_DB_ID}`, {
+      method: 'get',
+      headers: {
+        "Authorization": `Bearer ${NOTION_TOKEN}`,
+        "Notion-Version": "2022-06-28"
+      },
+      muteHttpExceptions: true
+    });
+    
+    if (response.getResponseCode() !== 200) {
+      throw new Error('Failed to get database: ' + response.getContentText());
+    }
+    
+    const database = JSON.parse(response.getContentText());
+    const existingProperties = database.properties || {};
+    
+    // Define required properties with correct Notion format
+    const requiredProperties = {
+      'Date': { 
+        type: 'date',
+        date: {} 
+      },
+      'Total DPS': { 
+        type: 'number',
+        number: {
+          format: 'number'
+        }
+      },
+      'Qualified Contacts': { 
+        type: 'number',
+        number: {
+          format: 'number'
+        }
+      },
+      'Non-Qualified Contacts': { 
+        type: 'number',
+        number: {
+          format: 'number'
+        }
+      },
+      'Outbound Emails': { 
+        type: 'number',
+        number: {
+          format: 'number'
+        }
+      },
+      'Inbound Replies': { 
+        type: 'number',
+        number: {
+          format: 'number'
+        }
+      },
+      'Proposals Sent': { 
+        type: 'number',
+        number: {
+          format: 'number'
+        }
+      },
+      'Deals Won': { 
+        type: 'number',
+        number: {
+          format: 'number'
+        }
+      },
+      'Qualified Points': { 
+        type: 'number',
+        number: {
+          format: 'number'
+        }
+      },
+      'Non-Qualified Points': { 
+        type: 'number',
+        number: {
+          format: 'number'
+        }
+      },
+      'Outbound Points': { 
+        type: 'number',
+        number: {
+          format: 'number'
+        }
+      },
+      'Inbound Points': { 
+        type: 'number',
+        number: {
+          format: 'number'
+        }
+      },
+      'Proposal Points': { 
+        type: 'number',
+        number: {
+          format: 'number'
+        }
+      },
+      'Won Points': { 
+        type: 'number',
+        number: {
+          format: 'number'
+        }
+      }
+    };
+    
+    // Create missing properties
+    const properties = { ...existingProperties };
+    let propertiesAdded = [];
+    
+    for (const [name, config] of Object.entries(requiredProperties)) {
+      if (!properties[name]) {
+        properties[name] = config;
+        propertiesAdded.push(name);
+      }
+    }
+    
+    if (propertiesAdded.length > 0) {
+      console.log('Adding properties:', propertiesAdded);
+      console.log('Properties payload:', JSON.stringify(properties, null, 2));
+      
+      // Update database with new properties
+      const updateResponse = UrlFetchApp.fetch(`https://api.notion.com/v1/databases/${SALES_DPS_DB_ID}`, {
+        method: 'patch',
+        headers: {
+          "Authorization": `Bearer ${NOTION_TOKEN}`,
+          "Notion-Version": "2022-06-28",
+          "Content-Type": "application/json"
+        },
+        payload: JSON.stringify({
+          properties: properties
+        }),
+        muteHttpExceptions: true
+      });
+      
+      const responseCode = updateResponse.getResponseCode();
+      const responseBody = updateResponse.getContentText();
+      console.log('Update response:', responseCode, responseBody);
+      
+      if (responseCode === 200) {
+        if (ui) ui.alert('Success',
+                 `✅ Added ${propertiesAdded.length} new properties to DPS database:\n\n` +
+                 propertiesAdded.join('\n'),
+                 ui.ButtonSet.OK);
+      } else {
+        throw new Error('Failed to update database: ' + responseBody);
+      }
+    } else {
+      if (ui) ui.alert('Info',
+               '✅ All required properties already exist in the database.',
+               ui.ButtonSet.OK);
+    }
+    
+  } catch (error) {
+    console.error('Setup failed:', error);
+    if (ui) ui.alert('Error',
+             'Failed to set up database: ' + error.toString(),
+             ui.ButtonSet.OK);
+  }
+}
+
+/**
+ * Sets up Gmail triggers to track email activity
+ */
+function setupGmailTracking() {
+  // Delete any existing triggers
+  const triggers = ScriptApp.getProjectTriggers();
+  triggers.forEach(trigger => {
+    if (trigger.getHandlerFunction() === 'trackGmailActivity') {
+      ScriptApp.deleteTrigger(trigger);
+    }
+  });
+  
+  // Create new trigger to run every 10 minutes
+  ScriptApp.newTrigger('trackGmailActivity')
+    .timeBased()
+    .everyMinutes(10)
+    .create();
+}
+
+/**
+ * Tracks Gmail activity for DPS calculation
+ */
+function trackGmailActivity() {
+  try {
+    const now = new Date();
+    const tenMinutesAgo = new Date(now.getTime() - 10 * 60 * 1000);
+    
+    console.log('Starting email tracking...', {
+      startTime: tenMinutesAgo.toISOString(),
+      endTime: now.toISOString()
+    });
+    
+    // Track activity for each team member
+    Object.values(TEAM_CONFIG.MEMBERS).forEach(member => {
+      console.log(`Checking emails for team member: ${member.name}`);
+      
+      // Search for emails with relevant tags in the last 10 minutes
+      const tagLabels = [PERFORMANCE_CONFIG.TAGS.DEALS, PERFORMANCE_CONFIG.TAGS.PROPOSAL, PERFORMANCE_CONFIG.TAGS.OPS];
+      
+      tagLabels.forEach(tagLabel => {
+        const query = `label:${tagLabel} after:${Math.floor(tenMinutesAgo.getTime()/1000)}`;
+        console.log('Gmail search query:', query);
+        const threads = GmailApp.search(query);
+        console.log(`Found ${threads.length} threads for tag ${tagLabel}`);
+        
+        let outboundCount = 0;
+        let inboundCount = 0;
+        
+        threads.forEach((thread, index) => {
+          const messages = thread.getMessages();
+          messages.forEach(message => {
+            const messageDate = message.getDate();
+            if (messageDate >= tenMinutesAgo) {
+              const fromEmail = message.getFrom().toLowerCase();
+              const toEmails = message.getTo().toLowerCase();
+              
+              if (fromEmail.includes(member.email.toLowerCase())) {
+                outboundCount++;
+              } else if (toEmails.includes(member.email.toLowerCase())) {
+                inboundCount++;
+              }
+            }
+          });
+        });
+        
+        if (outboundCount > 0 || inboundCount > 0) {
+          logEmailActivity(outboundCount, inboundCount, member, tagLabel);
+          console.log(`Logged activity for ${member.name} with tag ${tagLabel}`);
+        }
+      });
+    });
+    
+  } catch (error) {
+    console.error('Error tracking Gmail activity:', error);
+  }
+}
+
+/**
+ * Logs email activity to the DPS tracking sheet
+ */
+function logEmailActivity(outboundCount, inboundCount, member, tagLabel) {
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    let sheet = ss.getSheetByName('Email Activity Log');
+    
+    // Create sheet if it doesn't exist
+    if (!sheet) {
+      sheet = ss.insertSheet('Email Activity Log');
+      sheet.appendRow(['Date', 'Time', 'Team Member', 'Outbound', 'Inbound', 'Tag', 'Synced to DPS']);
+    }
+    
+    const now = new Date();
+    sheet.appendRow([
+      now.toISOString().split('T')[0],
+      now.toLocaleTimeString(),
+      member.name,
+      outboundCount,
+      inboundCount,
+      tagLabel,
+      'No'
+    ]);
+    
+  } catch (error) {
+    console.error('Error logging email activity:', error);
+  }
+}
+
+/**
+ * Creates the custom menu in the Google Sheet.
+ * This runs automatically when the spreadsheet is opened.
+ */
+function refreshDPSData() {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName('DPS Report');
+    const ui = SpreadsheetApp.getUi();
+    
+    if (!sheet) {
+      if (ui) ui.alert('Error', 'DPS Report sheet not found', ui.ButtonSet.OK);
+      return;
+    }
+    
+    // Get today's metrics
+    const metrics = getDPSMetrics(new Date());
+    
+    // Format for spreadsheet
+    const now = new Date();
+    const ops = getTodayOpsMetrics();
+    const rowData = [
+      `${now.toISOString().split('T')[0]} ${now.toLocaleTimeString()}`, // Date & Time
+      metrics.totalDPS,
+      metrics.contacts.qualified,
+      metrics.contacts.nonQualified,
+      metrics.contacts.total,
+      metrics.deals.outboundEmails,
+      metrics.deals.inboundReplies,
+      metrics.deals.proposalsSent,
+      ops.opsEmails,
+      ops.opsResolved,
+      ops.opsTasks,
+      ops.opsScore
+    ];
+    
+    // Update header if needed
+    if (sheet.getRange('A1').getValue() === 'Date') {
+      sheet.getRange('A1').setValues([['Date & Time','Total DPS','Qualified Contacts','Non-Qualified Contacts','Total Contacts','Outbound Emails','Inbound Replies','Proposals Sent','Ops Emails','Ops Resolved','Ops Tasks','Ops Score']]);
+      sheet.setColumnWidth(1, 200); // Make date column wider for timestamp
+    }
+    
+    // Add new row at the top (after header)
+    sheet.insertRowAfter(1);
+    sheet.getRange(2, 1, 1, rowData.length).setValues([rowData]);
+    
+    // Format date column
+    sheet.getRange(2, 1).setNumberFormat('@'); // Text format to preserve exact timestamp
+    
+    // Sort by date descending
+    const dataRange = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn());
+    dataRange.sort({column: 1, ascending: false});
+    
+    // Format
+    sheet.getRange(2, 2, 1, rowData.length - 1).setNumberFormat('#,##0');
+    
+    // Visual feedback
+    ui.alert('Success', 
+             `✅ DPS Data Refreshed!\n\n` +
+             `Current DPS: ${metrics.totalDPS}\n` +
+             `Qualified Contacts: ${metrics.contacts.qualified}\n` +
+             `Outbound Emails: ${metrics.deals.outboundEmails}\n` +
+             `Time: ${new Date().toLocaleTimeString()}`,
+             ui.ButtonSet.OK);
+             
+  } catch (error) {
+    console.error('Refresh failed:', error);
+    SpreadsheetApp.getUi().alert('Error', 
+                                'Failed to refresh DPS data: ' + error.toString(),
+                                SpreadsheetApp.getUi().ButtonSet.OK);
+  }
+}
+
+function onOpen() {
+  const ui = SpreadsheetApp.getUi();
+  ui.createMenu('🔄 CRM Tools')
+    .addSubMenu(ui.createMenu('📧 Email Tracking')
+      .addItem('🔄 Check Recent Activity', 'checkRecentEmailActivity')
+      .addItem('📊 Generate Daily Report', 'generateDailyEmailReport')
+      .addItem('✨ Setup Email Tracking', 'setupGmailTracking')
+      .addItem('🧪 Run Email Test', 'testEmailTracking'))
+    .addSeparator()
+    .addSubMenu(ui.createMenu('📈 DPS Reports')
+      .addItem('🔄 Refresh DPS Data', 'refreshDPSData')
+      .addItem('📊 Today\'s DPS', 'getTodaysDPS')
+      .addItem('📅 Get DPS by Date', 'getDPSByDate')
+      .addItem('📈 View DPS Report', 'viewDPSReport'))
+    .addToUi();
+}
+
+/**
+ * Cleans and prepares data in the active sheet.
+ * - Removes duplicate rows
+ * - Trims whitespace
+ * - Formats emails and names
+ */
+function cleanAndPrepareData() {
+  const ui = SpreadsheetApp.getUi();
+  const sheet = SpreadsheetApp.getActiveSheet();
+  
+  try {
+    // Get all data
+    const dataRange = sheet.getDataRange();
+    const values = dataRange.getValues();
+    const headers = values[0];
+    
+    // Skip if empty sheet
+    if (values.length <= 1) {
+      ui.alert('No data', 'The sheet is empty or contains only headers.', ui.ButtonSet.OK);
+      return;
+    }
+
+    // Track changes
+    let duplicatesRemoved = 0;
+    let rowsCleaned = 0;
+    
+    // Create a map for duplicate checking
+    const seen = new Map();
+    const cleanedRows = [];
+    cleanedRows.push(headers); // Keep headers
+    
+    // Process each row
+    for (let i = 1; i < values.length; i++) {
+      const row = values[i];
+      
+      // Skip completely empty rows
+      if (row.every(cell => !cell)) continue;
+      
+      // Clean row data
+      const cleanedRow = row.map((cell, index) => {
+        if (typeof cell === 'string') {
+          // Trim whitespace
+          cell = cell.trim();
+          
+          // Format email if this is an email column
+          if (headers[index].toLowerCase().includes('email') || 
+              headers[index].toLowerCase().includes('communication')) {
+            cell = cell.toLowerCase();
+          }
+          
+          // Capitalize names if this is a name column
+          if (headers[index].toLowerCase().includes('name')) {
+            cell = cell.split(' ')
+                      .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+                      .join(' ');
+          }
+        }
+        return cell;
+      });
+      
+      // Check for duplicates using name or email as key
+      const nameIndex = headers.findIndex(h => h.toLowerCase().includes('name'));
+      const emailIndex = headers.findIndex(h => h.toLowerCase().includes('email') || 
+                                               h.toLowerCase().includes('communication'));
+      
+      const key = nameIndex >= 0 ? cleanedRow[nameIndex] : 
+                 emailIndex >= 0 ? cleanedRow[emailIndex] : 
+                 null;
+      
+      if (key && !seen.has(key)) {
+        seen.set(key, true);
+        cleanedRows.push(cleanedRow);
+      } else if (key) {
+        duplicatesRemoved++;
+      }
+      
+      rowsCleaned++;
+    }
+    
+    // Update sheet with cleaned data
+    const newRange = sheet.getRange(1, 1, cleanedRows.length, headers.length);
+    newRange.setValues(cleanedRows);
+    
+    // Clear any extra rows if we removed duplicates
+    if (cleanedRows.length < values.length) {
+      sheet.getRange(cleanedRows.length + 1, 1, values.length - cleanedRows.length, headers.length).clear();
+    }
+    
+    ui.alert('Data Cleaned', 
+             `✅ Cleaning completed:\n\n` +
+             `• ${rowsCleaned} rows processed\n` +
+             `• ${duplicatesRemoved} duplicates removed\n` +
+             `• ${cleanedRows.length - 1} unique records remaining\n\n` +
+             `The data is now ready for Notion sync.`, 
+             ui.ButtonSet.OK);
+             
+  } catch (error) {
+    if (ui) ui.alert('Error', 'An error occurred while cleaning data: ' + error.toString(), ui.ButtonSet.OK);
+    console.error('Error in cleanAndPrepareData:', error);
+  }
+}
+
+/**
+ * Creates a new sheet with clean, structured data ready for Notion sync.
+ */
+function createCleanList() {
+  const ui = SpreadsheetApp.getUi();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sourceSheet = ss.getActiveSheet();
+  
+  try {
+    // Get source data
+    const sourceData = sourceSheet.getDataRange().getValues();
+    const headers = sourceData[0];
+    
+    // Create new sheet
+    const timestamp = new Date().toISOString().split('T')[0];
+    const newSheetName = `Clean List ${timestamp}`;
+    const newSheet = ss.insertSheet(newSheetName);
+    
+    // Set up headers
+    const requiredHeaders = [
+      'lead source',
+      'Qualified',
+      'date',
+      'IG username',
+      'full name',
+      'how many followers',
+      'Preffered method of communication',
+      'user_input 1 (user needs)',
+      'chatgpt_response 1',
+      'user_input 2',
+      'chatgpt_response 2',
+      'user_input 3',
+      'Sync Status'
+    ];
+    
+    // Map existing headers to required headers
+    const headerMap = new Map();
+    requiredHeaders.forEach(reqHeader => {
+      const matchingHeader = headers.find(h => 
+        h.toLowerCase().includes(reqHeader.toLowerCase()) ||
+        reqHeader.toLowerCase().includes(h.toLowerCase())
+      );
+      if (matchingHeader) {
+        headerMap.set(reqHeader, headers.indexOf(matchingHeader));
+      }
+    });
+    
+    // Create new data structure
+    const newData = [requiredHeaders];
+    for (let i = 1; i < sourceData.length; i++) {
+      const row = sourceData[i];
+      if (row.some(cell => cell)) { // Skip completely empty rows
+        const newRow = requiredHeaders.map(header => {
+          const sourceIndex = headerMap.get(header);
+          if (header === 'Qualified' && !headerMap.has('Qualified')) {
+            return 'No'; // Default value for new Qualified column
+          }
+          return sourceIndex >= 0 ? row[sourceIndex] : '';
+        });
+        newData.push(newRow);
+      }
+    }
+    
+    // Write data to new sheet
+    newSheet.getRange(1, 1, newData.length, requiredHeaders.length)
+            .setValues(newData);
+    
+    // Format headers
+    newSheet.getRange(1, 1, 1, requiredHeaders.length)
+            .setFontWeight('bold')
+            .setBackground('#E8EAED');
+    
+    // Add data validation for Qualified column
+    const qualifiedCol = requiredHeaders.indexOf('Qualified') + 1;
+    if (qualifiedCol > 0) {
+      const rule = SpreadsheetApp.newDataValidation()
+        .requireValueInList(['Yes', 'No', 'Maybe'], true)
+        .setAllowInvalid(false)
+        .build();
+      newSheet.getRange(2, qualifiedCol, newSheet.getLastRow() - 1, 1)
+        .setDataValidation(rule);
+    }
+
+    // Auto-resize columns
+    newSheet.autoResizeColumns(1, requiredHeaders.length);
+    
+    // Activate new sheet
+    newSheet.activate();
+    
+    ui.alert('Success', 
+             `✅ Clean list created:\n\n` +
+             `• New sheet: "${newSheetName}"\n` +
+             `• ${newData.length - 1} records processed\n` +
+             `• Ready for Notion sync\n\n` +
+             `You can now use the "Sync to Notion" button to upload the data.`, 
+             ui.ButtonSet.OK);
+             
+  } catch (error) {
+    if (ui) ui.alert('Error', 'An error occurred while creating clean list: ' + error.toString(), ui.ButtonSet.OK);
+    console.error('Error in createCleanList:', error);
+  }
+}
+
+/**
+ * Shows the current sync status of all records.
+ */
+function viewSyncStatus() {
+  const ui = SpreadsheetApp.getUi();
+  const sheet = SpreadsheetApp.getActiveSheet();
+  
+  try {
+    const dataRange = sheet.getDataRange();
+    const values = dataRange.getValues();
+    const headers = values[0];
+    
+    // Find sync status column
+    const statusColIndex = headers.findIndex(h => h === 'Sync Status');
+    if (statusColIndex === -1) {
+      ui.alert('No Sync Status', 
+               'This sheet doesn\'t have a "Sync Status" column. Please use "Create Clean List" first.', 
+               ui.ButtonSet.OK);
+      return;
+    }
+    
+    // Count different statuses
+    let stats = {
+      total: values.length - 1,
+      synced: 0,
+      pending: 0,
+      error: 0,
+      skipped: 0
+    };
+    
+    for (let i = 1; i < values.length; i++) {
+      const status = values[i][statusColIndex];
+      if (status === 'Synced') stats.synced++;
+      else if (status === 'Skipped (Duplicate)') stats.skipped++;
+      else if (status && status.startsWith('Error')) stats.error++;
+      else if (!status) stats.pending++;
+    }
+    
+    ui.alert('Sync Status Summary',
+             `📊 Current Status:\n\n` +
+             `• Total Records: ${stats.total}\n` +
+             `• Synced: ${stats.synced}\n` +
+             `• Pending: ${stats.pending}\n` +
+             `• Skipped (Duplicates): ${stats.skipped}\n` +
+             `• Errors: ${stats.error}\n\n` +
+             `Use "Sync to Notion" to process pending records.`,
+             ui.ButtonSet.OK);
+             
+  } catch (error) {
+    if (ui) ui.alert('Error', 'An error occurred while checking sync status: ' + error.toString(), ui.ButtonSet.OK);
+    console.error('Error in viewSyncStatus:', error);
+  }
+} 
+
+/**
+ * Moves selected rows to another sheet
+ */
+function moveRowsToSheet() {
+  const ui = SpreadsheetApp.getUi();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sourceSheet = ss.getActiveSheet();
+  const selectedRange = sourceSheet.getActiveRange();
+  
+  if (!selectedRange) {
+    ui.alert('No Selection', 'Please select the rows you want to move.', ui.ButtonSet.OK);
+    return;
+  }
+
+  // Get all sheet names except the current one
+  const sheets = ss.getSheets();
+  const sheetNames = sheets
+    .map(sheet => sheet.getName())
+    .filter(name => name !== sourceSheet.getName());
+
+  if (sheetNames.length === 0) {
+    ui.alert('No Target Sheets', 'Please create another sheet first.', ui.ButtonSet.OK);
+    return;
+  }
+
+  // Create sheet selection list
+  const sheetList = sheetNames.join(',');
+  const response = ui.prompt(
+    'Move Rows',
+    'Select destination sheet:\n\n' +
+    'Available sheets:\n' + sheetNames.join('\n') + '\n\n' +
+    'Enter sheet name:',
+    ui.ButtonSet.OK_CANCEL
+  );
+
+  if (response.getSelectedButton() !== ui.Button.OK) return;
+  
+  const targetSheetName = response.getResponseText();
+  const targetSheet = ss.getSheetByName(targetSheetName);
+  
+  if (!targetSheet) {
+    if (ui) ui.alert('Error', 'Sheet "' + targetSheetName + '" not found.', ui.ButtonSet.OK);
+    return;
+  }
+
+  try {
+    // Get source data and headers
+    const sourceHeaders = sourceSheet.getRange(1, 1, 1, sourceSheet.getLastColumn()).getValues()[0];
+    const sourceData = selectedRange.getValues();
+    
+    // Get target headers
+    const targetHeaders = targetSheet.getRange(1, 1, 1, targetSheet.getLastColumn()).getValues()[0];
+    
+    // Map columns between sheets
+    const columnMap = sourceHeaders.map(header => targetHeaders.indexOf(header));
+    
+    // Prepare data for target sheet
+    const targetData = sourceData.map(row => {
+      const newRow = new Array(targetHeaders.length).fill('');
+      columnMap.forEach((targetIndex, sourceIndex) => {
+        if (targetIndex >= 0) {
+          newRow[targetIndex] = row[sourceIndex];
+        }
+      });
+      return newRow;
+    });
+    
+    // Append to target sheet
+    const targetRange = targetSheet.getRange(
+      targetSheet.getLastRow() + 1,
+      1,
+      targetData.length,
+      targetHeaders.length
+    );
+    targetRange.setValues(targetData);
+    
+    // Delete from source sheet if it's not the header row
+    if (selectedRange.getRow() > 1) {
+      sourceSheet.deleteRows(selectedRange.getRow(), selectedRange.getNumRows());
+    }
+    
+    ui.alert(
+      'Success',
+      `✅ Moved ${targetData.length} rows to "${targetSheetName}":\n\n` +
+      `• From: ${sourceSheet.getName()}\n` +
+      `• To: ${targetSheetName}\n` +
+      `• Rows: ${targetData.length}`,
+      ui.ButtonSet.OK
+    );
+    
+  } catch (error) {
+    if (ui) ui.alert('Error', 'Failed to move rows: ' + error.toString(), ui.ButtonSet.OK);
+    console.error('Error in moveRowsToSheet:', error);
+  }
+}
+
+/**
+ * Copies selected rows to another sheet
+ */
+function copyRowsToSheet() {
+  const ui = SpreadsheetApp.getUi();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sourceSheet = ss.getActiveSheet();
+  const selectedRange = sourceSheet.getActiveRange();
+  
+  if (!selectedRange) {
+    ui.alert('No Selection', 'Please select the rows you want to copy.', ui.ButtonSet.OK);
+    return;
+  }
+
+  // Get all sheet names except the current one
+  const sheets = ss.getSheets();
+  const sheetNames = sheets
+    .map(sheet => sheet.getName())
+    .filter(name => name !== sourceSheet.getName());
+
+  if (sheetNames.length === 0) {
+    ui.alert('No Target Sheets', 'Please create another sheet first.', ui.ButtonSet.OK);
+    return;
+  }
+
+  // Create sheet selection list
+  const sheetList = sheetNames.join(',');
+  const response = ui.prompt(
+    'Copy Rows',
+    'Select destination sheet:\n\n' +
+    'Available sheets:\n' + sheetNames.join('\n') + '\n\n' +
+    'Enter sheet name:',
+    ui.ButtonSet.OK_CANCEL
+  );
+
+  if (response.getSelectedButton() !== ui.Button.OK) return;
+  
+  const targetSheetName = response.getResponseText();
+  const targetSheet = ss.getSheetByName(targetSheetName);
+  
+  if (!targetSheet) {
+    if (ui) ui.alert('Error', 'Sheet "' + targetSheetName + '" not found.', ui.ButtonSet.OK);
+    return;
+  }
+
+  try {
+    // Get source data and headers
+    const sourceHeaders = sourceSheet.getRange(1, 1, 1, sourceSheet.getLastColumn()).getValues()[0];
+    const sourceData = selectedRange.getValues();
+    
+    // Get target headers
+    const targetHeaders = targetSheet.getRange(1, 1, 1, targetSheet.getLastColumn()).getValues()[0];
+    
+    // Map columns between sheets
+    const columnMap = sourceHeaders.map(header => targetHeaders.indexOf(header));
+    
+    // Prepare data for target sheet
+    const targetData = sourceData.map(row => {
+      const newRow = new Array(targetHeaders.length).fill('');
+      columnMap.forEach((targetIndex, sourceIndex) => {
+        if (targetIndex >= 0) {
+          newRow[targetIndex] = row[sourceIndex];
+        }
+      });
+      return newRow;
+    });
+    
+    // Append to target sheet
+    const targetRange = targetSheet.getRange(
+      targetSheet.getLastRow() + 1,
+      1,
+      targetData.length,
+      targetHeaders.length
+    );
+    targetRange.setValues(targetData);
+    
+    ui.alert(
+      'Success',
+      `✅ Copied ${targetData.length} rows to "${targetSheetName}":\n\n` +
+      `• From: ${sourceSheet.getName()}\n` +
+      `• To: ${targetSheetName}\n` +
+      `• Rows: ${targetData.length}`,
+      ui.ButtonSet.OK
+    );
+    
+  } catch (error) {
+    if (ui) ui.alert('Error', 'Failed to copy rows: ' + error.toString(), ui.ButtonSet.OK);
+    console.error('Error in copyRowsToSheet:', error);
+  }
+}
+
+/**
+ * Imports data from another sheet
+ */
+function importFromSheet() {
+  const ui = SpreadsheetApp.getUi();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const currentSheet = ss.getActiveSheet();
+  
+  // Get all sheet names except the current one
+  const sheets = ss.getSheets();
+  const sheetNames = sheets
+    .map(sheet => sheet.getName())
+    .filter(name => name !== currentSheet.getName());
+
+  if (sheetNames.length === 0) {
+    ui.alert('No Source Sheets', 'Please create another sheet first.', ui.ButtonSet.OK);
+    return;
+  }
+
+  // Create sheet selection list
+  const response = ui.prompt(
+    'Import Data',
+    'Select source sheet:\n\n' +
+    'Available sheets:\n' + sheetNames.join('\n') + '\n\n' +
+    'Enter sheet name:',
+    ui.ButtonSet.OK_CANCEL
+  );
+
+  if (response.getSelectedButton() !== ui.Button.OK) return;
+  
+  const sourceSheetName = response.getResponseText();
+  const sourceSheet = ss.getSheetByName(sourceSheetName);
+  
+  if (!sourceSheet) {
+    if (ui) ui.alert('Error', 'Sheet "' + sourceSheetName + '" not found.', ui.ButtonSet.OK);
+    return;
+  }
+
+  try {
+    // Get source data
+    const sourceRange = sourceSheet.getDataRange();
+    const sourceData = sourceRange.getValues();
+    
+    // Clear current sheet except header
+    if (currentSheet.getLastRow() > 1) {
+      currentSheet.getRange(2, 1, currentSheet.getLastRow() - 1, currentSheet.getLastColumn()).clear();
+    }
+    
+    // Copy data to current sheet
+    const targetRange = currentSheet.getRange(1, 1, sourceData.length, sourceData[0].length);
+    targetRange.setValues(sourceData);
+    
+    ui.alert(
+      'Success',
+      `✅ Imported data from "${sourceSheetName}":\n\n` +
+      `• Rows: ${sourceData.length}\n` +
+      `• Columns: ${sourceData[0].length}`,
+      ui.ButtonSet.OK
+    );
+    
+  } catch (error) {
+    if (ui) ui.alert('Error', 'Failed to import data: ' + error.toString(), ui.ButtonSet.OK);
+    console.error('Error in importFromSheet:', error);
+  }
+} 
+
+/**
+ * Tests the Notion connection and database access.
+ */
+function testNotionConnection() {
+  const ui = SpreadsheetApp.getUi();
+  
+  try {
+    console.log('Testing Notion connection...');
+    
+    // 1. Check if we have a token
+    if (!NOTION_TOKEN) {
+      throw new Error('Notion token not found in script properties');
+    }
+    
+    // 2. Try to query the database
+    const response = UrlFetchApp.fetch(`https://api.notion.com/v1/databases/${CONTACTS_DB_ID}`, {
+      method: 'get',
+      headers: {
+        "Authorization": `Bearer ${NOTION_TOKEN}`,
+        "Notion-Version": "2022-06-28"
+      },
+      muteHttpExceptions: true
+    });
+    
+    const responseCode = response.getResponseCode();
+    const responseText = response.getContentText();
+    
+    if (responseCode === 200) {
+      const dbInfo = JSON.parse(responseText);
+      ui.alert('✅ Notion Connection Success',
+               `Successfully connected to database:\n\n` +
+               `• Database: ${dbInfo.title[0]?.plain_text || 'Untitled'}\n` +
+               `• ID: ${CONTACTS_DB_ID}\n\n` +
+               `Your Notion integration is working correctly.`,
+               ui.ButtonSet.OK);
+    } else {
+      throw new Error(`API returned ${responseCode}: ${responseText}`);
+    }
+    
+  } catch (error) {
+    ui.alert('❌ Notion Connection Error',
+             `Failed to connect to Notion:\n\n${error.toString()}\n\n` +
+             `Please check your Notion token and database ID.`,
+             ui.ButtonSet.OK);
+    console.error('Notion connection test failed:', error);
+  }
+} 
+
+/**
+ * Gets DPS for today with detailed breakdown
+ */
+function getTodaysDPS() {
+  const ui = SpreadsheetApp.getUi();
+  try {
+    const metrics = getDPSMetrics(new Date());
+    
+    // Update DPS database
+    updateDPSDatabase(metrics);
+    
+    ui.alert('Today\'s DPS Metrics',
+      `📊 Total DPS Score: ${metrics.totalDPS}\n\n` +
+      `🎯 Points Breakdown:\n` +
+      `• Qualified Contacts (1pt): ${metrics.breakdown.qualifiedPoints}\n` +
+      `• Non-Qualified (0.01pt): ${metrics.breakdown.nonQualifiedPoints}\n` +
+      `• Outbound Emails (0.1pt): ${metrics.breakdown.outboundPoints}\n` +
+      `• Inbound Replies (0.1pt): ${metrics.breakdown.inboundPoints}\n` +
+      `• Proposals (10pt): ${metrics.breakdown.proposalPoints}\n` +
+      `• Won Deals (100pt): ${metrics.breakdown.wonPoints}\n\n` +
+      `📈 Activity Counts:\n` +
+      `• Qualified: ${metrics.contacts.qualified}\n` +
+      `• Non-Qualified: ${metrics.contacts.nonQualified}\n` +
+      `• Outbound: ${metrics.deals.outboundEmails}\n` +
+      `• Inbound: ${metrics.deals.inboundReplies}\n` +
+      `• Proposals: ${metrics.deals.proposalsSent}\n` +
+      `• Won: ${metrics.deals.dealsWon}`,
+      ui.ButtonSet.OK);
+      
+  } catch (error) {
+    console.error('Error getting DPS:', error);
+    if (ui) ui.alert('Error',
+             'Failed to get DPS metrics: ' + error.toString(),
+             ui.ButtonSet.OK);
+  }
+}
+
+/**
+ * Gets DPS for a specific date
+ */
+function getDPSByDate() {
+  const ui = SpreadsheetApp.getUi();
+  const response = ui.prompt(
+    'Get DPS by Date',
+    'Enter date (YYYY-MM-DD):',
+    ui.ButtonSet.OK_CANCEL
+  );
+
+  if (response.getSelectedButton() === ui.Button.OK) {
+    try {
+      const dateStr = response.getResponseText();
+      const metrics = getDPSMetrics(new Date(dateStr));
+      
+      // Update DPS database
+      updateDPSDatabase(metrics);
+      
+      ui.alert(`DPS Metrics for ${dateStr}`,
+        `📊 DPS Score: ${metrics.totalDPS}\n\n` +
+        `👥 Contacts:\n` +
+        `• Qualified: ${metrics.contacts.qualified}\n` +
+        `• Non-Qualified: ${metrics.contacts.nonQualified}\n` +
+        `• Total: ${metrics.contacts.total}\n\n` +
+        `📧 Deals:\n` +
+        `• Outbound Emails: ${metrics.deals.outboundEmails}\n` +
+        `• Inbound Replies: ${metrics.deals.inboundReplies}\n` +
+        `• Proposals Sent: ${metrics.deals.proposalsSent}`,
+        ui.ButtonSet.OK);
+        
+    } catch (error) {
+      console.error('Error getting DPS:', error);
+      if (ui) ui.alert('Error',
+               'Failed to get DPS metrics: ' + error.toString(),
+               ui.ButtonSet.OK);
+    }
+  }
+}
+
+/**
+ * Views DPS report in a sheet
+ */
+function viewDPSReport() {
+  const ui = SpreadsheetApp.getUi();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  
+  try {
+    // Create or get the DPS Report sheet
+    let sheet = ss.getSheetByName('DPS Report');
+    if (!sheet) {
+      sheet = ss.insertSheet('DPS Report');
+      // Set up headers
+      sheet.getRange('A1:H1').setValues([[
+        'Date',
+        'Total DPS',
+        'Qualified Contacts',
+        'Non-Qualified Contacts',
+        'Total Contacts',
+        'Outbound Emails',
+        'Inbound Replies',
+        'Proposals Sent'
+      ]]);
+      sheet.getRange('A1:H1').setFontWeight('bold').setBackground('#E8EAED');
+    }
+    
+    // Get last 7 days of metrics
+    const metrics = [];
+    for (let i = 0; i < 7; i++) {
+      const date = new Date();
+      date.setDate(date.getDate() - i);
+      metrics.push(getDPSMetrics(date));
+    }
+    
+    // Add data to sheet
+    const data = metrics.map(m => [
+      m.date,
+      m.totalDPS,
+      m.contacts.qualified,
+      m.contacts.nonQualified,
+      m.contacts.total,
+      m.deals.outboundEmails,
+      m.deals.inboundReplies,
+      m.deals.proposalsSent
+    ]);
+    
+    // Clear existing data except headers
+    if (sheet.getLastRow() > 1) {
+      sheet.getRange(2, 1, sheet.getLastRow() - 1, 8).clear();
+    }
+    
+    // Write new data
+    sheet.getRange(2, 1, data.length, 8).setValues(data);
+    
+    // Format date column
+    sheet.getRange(2, 1, data.length, 1).setNumberFormat('yyyy-mm-dd');
+    
+    // Auto-resize columns
+    sheet.autoResizeColumns(1, 8);
+    
+    // Activate the sheet
+    sheet.activate();
+    
+    ui.alert('DPS Report Generated',
+             'The DPS report has been updated with the last 7 days of data.',
+             ui.ButtonSet.OK);
+             
+  } catch (error) {
+    console.error('Error generating DPS report:', error);
+    if (ui) ui.alert('Error',
+             'Failed to generate DPS report: ' + error.toString(),
+             ui.ButtonSet.OK);
+  }
+} 
+
+/**
+ * Forces an update of DPS data to Notion
+ */
+function forceDPSUpdate() {
+  const ui = SpreadsheetApp.getUi();
+  try {
+    const metrics = getDPSMetrics(new Date());
+    console.log('Got metrics:', metrics);
+    
+    const updated = updateDPSDatabase(metrics);
+    if (updated) {
+      ui.alert('Success', 
+               'DPS data was successfully updated in Notion.\n\n' +
+               `Total DPS: ${metrics.totalDPS}\n` +
+               `Date: ${metrics.date}`,
+               ui.ButtonSet.OK);
+    }
+  } catch (error) {
+    console.error('Force update failed:', error);
+    if (ui) ui.alert('Error',
+             'Failed to update DPS data: ' + error.toString(),
+             ui.ButtonSet.OK);
+  }
+} 
+
+/**
+ * Syncs historical DPS data to Notion
+ */
+function syncHistoricalDPS() {
+  const ui = SpreadsheetApp.getUi();
+  
+  try {
+    // Ask for date range
+    const startResponse = ui.prompt(
+      'Sync Historical DPS',
+      'Enter start date (YYYY-MM-DD):',
+      ui.ButtonSet.OK_CANCEL
+    );
+    
+    if (startResponse.getSelectedButton() !== ui.Button.OK) return;
+    
+    const endResponse = ui.prompt(
+      'Sync Historical DPS',
+      'Enter end date (YYYY-MM-DD):\n(Leave empty for today)',
+      ui.ButtonSet.OK_CANCEL
+    );
+    
+    if (endResponse.getSelectedButton() !== ui.Button.OK) return;
+    
+    const startDate = new Date(startResponse.getResponseText());
+    const endDate = endResponse.getResponseText() ? 
+                   new Date(endResponse.getResponseText()) : 
+                   new Date();
+    
+    if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+      throw new Error('Invalid date format. Please use YYYY-MM-DD');
+    }
+    
+    console.log(`Syncing DPS data from ${startDate.toISOString()} to ${endDate.toISOString()}`);
+    
+    // Process each day
+    const totalDays = Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24));
+    let successCount = 0;
+    let errorCount = 0;
+    let skippedCount = 0;
+    
+    for (let i = 0; i <= totalDays; i++) {
+      const currentDate = new Date(startDate);
+      currentDate.setDate(startDate.getDate() + i);
+      
+      try {
+        console.log(`Processing ${currentDate.toISOString().split('T')[0]}...`);
+        
+        // Get metrics for this date
+        const metrics = getDPSMetrics(currentDate);
+        
+        // Check if there's any activity on this date
+        const hasActivity = 
+          metrics.contacts.qualified > 0 ||
+          metrics.contacts.nonQualified > 0 ||
+          metrics.deals.outboundEmails > 0 ||
+          metrics.deals.inboundReplies > 0 ||
+          metrics.deals.proposalsSent > 0 ||
+          metrics.deals.dealsWon > 0;
+        
+        if (hasActivity) {
+          // Update DPS database
+          updateDPSDatabase(metrics);
+          successCount++;
+          console.log(`✅ Synced data for ${currentDate.toISOString().split('T')[0]}`);
+        } else {
+          skippedCount++;
+          console.log(`⏭️ No activity on ${currentDate.toISOString().split('T')[0]}, skipping`);
+        }
+        
+      } catch (error) {
+        console.error(`Failed to process ${currentDate.toISOString().split('T')[0]}:`, error);
+        errorCount++;
+      }
+    }
+    
+    // Show summary
+    ui.alert('Historical Sync Complete',
+             `✅ Sync completed!\n\n` +
+             `📊 Summary:\n` +
+             `• Days processed: ${totalDays + 1}\n` +
+             `• Successfully synced: ${successCount}\n` +
+             `• No activity (skipped): ${skippedCount}\n` +
+             `• Errors: ${errorCount}\n\n` +
+             `Date range: ${startDate.toISOString().split('T')[0]} to ${endDate.toISOString().split('T')[0]}`,
+             ui.ButtonSet.OK);
+             
+  } catch (error) {
+    console.error('Historical sync failed:', error);
+    if (ui) ui.alert('Error',
+             'Failed to sync historical data: ' + error.toString(),
+             ui.ButtonSet.OK);
+  }
+} 
+
+function startEmailTracking() {
+  setupGmailTracking();
+} 
+
+/**
+ * Shows a message either via UI alert or logs
+ */
+function showMessage(title, message, isError = false) {
+  console.log(`${title}:\n${message}`);
+  
+  try {
+    const ui = SpreadsheetApp.getUi();
+    if (isError) {
+      if (ui) ui.alert('Error', message, ui.ButtonSet.OK);
+    } else {
+      ui.alert(title, message, ui.ButtonSet.OK);
+    }
+  } catch (e) {
+    // Running from trigger context, already logged above
+    if (isError) {
+      console.error('Error:', message);
+    }
+  }
+}
+
+/**
+ * Force checks for new email activity and shows results immediately
+ */
+function testEmailTracking() {
+  try {
+    console.log('Testing email activity tracking...');
+    
+    // Get current time
+    const now = new Date();
+    const tenMinutesAgo = new Date(now.getTime() - 10 * 60 * 1000);
+    
+    // Search for recent emails
+    const query = `label:deal-q3 after:${Math.floor(tenMinutesAgo.getTime()/1000)}`;
+    console.log('Searching with query:', query);
+    
+    const threads = GmailApp.search(query);
+    console.log(`Found ${threads.length} recent threads`);
+    
+    let foundEmails = [];
+    threads.forEach(thread => {
+      const messages = thread.getMessages();
+      messages.forEach(message => {
+        const messageDate = message.getDate();
+        if (messageDate >= tenMinutesAgo) {
+          foundEmails.push({
+            subject: message.getSubject(),
+            from: message.getFrom(),
+            to: message.getTo(),
+            date: messageDate.toLocaleString()
+          });
+        }
+      });
+    });
+    
+    // Log what we found
+    if (foundEmails.length > 0) {
+      console.log('\nFound recent emails:');
+      foundEmails.forEach(email => {
+        console.log(`\nSubject: ${email.subject}`);
+        console.log(`From: ${email.from}`);
+        console.log(`To: ${email.to}`);
+        console.log(`Date: ${email.date}`);
+      });
+    }
+    
+    // Track the activity
+    trackGmailActivity();
+    
+    // Check if it was logged
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const sheet = ss.getSheetByName('Email Activity Log');
+    const lastRow = sheet.getLastRow();
+    
+    if (lastRow > 1) {
+      const lastEntry = sheet.getRange(lastRow, 1, 1, 7).getValues()[0];
+      console.log('\nLast logged activity:');
+      console.log('Date:', lastEntry[0]);
+      console.log('Time:', lastEntry[1]);
+      console.log('Team Member:', lastEntry[2]);
+      console.log('Outbound:', lastEntry[3]);
+      console.log('Inbound:', lastEntry[4]);
+    }
+    
+    console.log('\nTest complete! Check the logs above to see if your emails were found and tracked.');
+    
+  } catch (error) {
+    console.error('Test failed:', error);
+  }
+}
+
+/**
+ * Tests the email tracking setup for both team members
+ */
+function testEmailTracking() {
+  try {
+    console.log('Starting email tracking test...');
+    
+    // Test Gmail API access with more detailed error checking
+    let message = '📧 Email Tracking Test Results:\n\n';
+    
+    try {
+      console.log('Testing Gmail API access...');
+      const testQuery = 'label:deal-q3';
+      const testThreads = GmailApp.search(testQuery, 0, 1);
+      console.log(`Found ${testThreads.length} threads in initial test`);
+      
+      message += '1. Gmail API Access:\n';
+      message += `✅ Successfully connected to Gmail\n`;
+      message += `✅ Found ${testThreads.length} threads with "deal-q3" label\n\n`;
+      
+      // If we found threads, show a sample
+      if (testThreads.length > 0) {
+        const sampleThread = testThreads[0];
+        const sampleMessage = sampleThread.getMessages()[0];
+        message += 'Sample Email Found:\n';
+        message += `Subject: ${sampleMessage.getSubject()}\n`;
+        message += `Date: ${sampleMessage.getDate().toLocaleString()}\n\n`;
+      }
+      
+    } catch (error) {
+      console.error('Gmail API test failed:', error);
+      message += '❌ Gmail API Error: ' + error.message + '\n\n';
+    }
+    
+    // Verify team configuration
+    const teamEmails = Object.values(TEAM_CONFIG.MEMBERS).map(member => member.email);
+    
+    message += '2. Team Configuration:\n';
+    teamEmails.forEach(email => {
+      message += `✅ Tracking: ${email}\n`;
+    });
+    message += '\n';
+    
+    // Test spreadsheet access
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    let sheet = ss.getSheetByName('Email Activity Log');
+    if (!sheet) {
+      sheet = ss.insertSheet('Email Activity Log');
+      sheet.appendRow(['Date', 'Time', 'Team Member', 'Outbound', 'Inbound', 'Tag', 'Synced to DPS']);
+      message += '3. Spreadsheet Setup:\n';
+      message += '✅ Created Email Activity Log sheet\n';
+    } else {
+      message += '3. Spreadsheet Setup:\n';
+      message += '✅ Email Activity Log sheet exists\n';
+      const lastRow = sheet.getLastRow();
+      if (lastRow > 1) {
+        message += `✅ ${lastRow - 1} activities logged so far\n`;
+      }
+    }
+    
+    // Test trigger setup
+    const triggers = ScriptApp.getProjectTriggers();
+    const hasTrackingTrigger = triggers.some(trigger => 
+      trigger.getHandlerFunction() === 'trackGmailActivity'
+    );
+    
+    message += '\n4. Trigger Status:\n';
+    if (hasTrackingTrigger) {
+      message += '✅ Email tracking trigger is active\n';
+    } else {
+      message += '❌ Email tracking trigger not found\n';
+      message += '   Run setupGmailTracking() to activate\n';
+    }
+    
+    // Show test results
+    showMessage('Email Tracking Test', message);
+    
+  } catch (error) {
+    console.error('Test failed:', error);
+    showMessage('Test Failed', 'Error: ' + error.toString() + '\n\nCheck script logs for details.', true);
+  }
+}
+
+/**
+ * Tests email access for both team members
+ */
+function testBothEmailAccounts() {
+  let message = '📧 TEAM EMAIL ACCESS TEST\n\n';
+  
+  try {
+    // Get current user's email
+    const currentUserEmail = Session.getActiveUser().getEmail();
+    message += `Current user: ${currentUserEmail}\n\n`;
+    
+    // Test Gmail API access
+    const testQuery = 'label:deal-q3';
+    const threads = GmailApp.search(testQuery);
+    
+    message += '1. Current Account Access:\n';
+    message += `✅ Found ${threads.length} threads with "deal-q3" label\n`;
+    
+    // Show sample emails if found
+    if (threads.length > 0) {
+      message += '\nSample Emails:\n';
+      threads.slice(0, 3).forEach(thread => {
+        const firstMessage = thread.getMessages()[0];
+        message += `- From: ${firstMessage.getFrom()}\n`;
+        message += `  To: ${firstMessage.getTo()}\n`;
+        message += `  Subject: ${firstMessage.getSubject()}\n`;
+        message += `  Date: ${firstMessage.getDate().toLocaleString()}\n\n`;
+      });
+    }
+    
+    message += '\n2. Team Configuration:\n';
+    Object.entries(TEAM_CONFIG.MEMBERS).forEach(([key, member]) => {
+      message += `${member.name}:\n`;
+      message += `• Email: ${member.email}\n`;
+      if (member.email === currentUserEmail) {
+        message += `• ✅ Currently logged in\n`;
+      } else {
+        message += `• ⚠️ Need to verify access\n`;
+      }
+      message += '\n';
+    });
+    
+    message += '\nIMPORTANT NEXT STEPS:\n';
+    message += '1. Run this test while logged in as each team member\n';
+    message += '2. Each member should add the "deal-q3" label to a test email\n';
+    message += '3. Check the Email Activity Log sheet after 10 minutes\n';
+    
+    showMessage('Team Email Test', message);
+    
+  } catch (error) {
+    console.error('Team email test failed:', error);
+    showMessage('Test Failed', 'Error: ' + error.toString() + '\n\nCheck script logs for details.', true);
+  }
+}
+
+/**
+ * Checks the Email Activity Log for recent entries
+ */
+function checkRecentEmailActivity() {
+  const ui = SpreadsheetApp.getUi();
+  let message = '📊 RECENT EMAIL ACTIVITY CHECK\n\n';
+  
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const sheet = ss.getSheetByName('Email Activity Log');
+    
+    if (!sheet) {
+      message += '❌ Email Activity Log sheet not found\n';
+      message += 'Run setupGmailTracking() first';
+    } else {
+      const data = sheet.getDataRange().getValues();
+      const headers = data[0];
+      const rows = data.slice(1);
+      
+      // Get last 24 hours of activity
+      const last24Hours = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const recentActivity = rows.filter(row => new Date(row[0]) >= last24Hours);
+      
+      message += `Last 24 Hours Activity:\n\n`;
+      
+      // Group by team member
+      const memberActivity = {};
+      Object.values(TEAM_CONFIG.MEMBERS).forEach(member => {
+        memberActivity[member.name] = {
+          outbound: 0,
+          inbound: 0,
+          lastSeen: null
+        };
+      });
+      
+      recentActivity.forEach(row => {
+        const [date, time, member, outbound, inbound] = row;
+        if (memberActivity[member]) {
+          memberActivity[member].outbound += outbound;
+          memberActivity[member].inbound += inbound;
+          memberActivity[member].lastSeen = `${date} ${time}`;
+        }
+      });
+      
+      // Show activity for each member
+      Object.entries(memberActivity).forEach(([member, activity]) => {
+        message += `${member}:\n`;
+        message += `• Outbound: ${activity.outbound}\n`;
+        message += `• Inbound: ${activity.inbound}\n`;
+        message += `• Last Activity: ${activity.lastSeen || 'None'}\n\n`;
+      });
+      
+      if (recentActivity.length === 0) {
+        message += '⚠️ No activity found in the last 24 hours\n';
+        message += 'Make sure both team members have:\n';
+        message += '1. Added "deal-q3" label to test emails\n';
+        message += '2. Waited at least 10 minutes for tracking\n';
+      }
+    }
+    
+    ui.alert('Recent Activity Check', message, ui.ButtonSet.OK);
+    
+  } catch (error) {
+    console.error('Activity check failed:', error);
+    ui.alert(
+      'Check Failed',
+      'Error: ' + error.toString() + '\n\nCheck script logs for details.',
+      ui.ButtonSet.OK
+    );
+  }
+}
+
+function testEmailSetup() {
+  // Test 1: Setup tracking
+  setupGmailTracking();
+  console.log('Email tracking setup complete');
+  
+  // Test 2: Check Gmail access
+  const testQuery = 'label:deal-q3';
+  const threads = GmailApp.search(testQuery);
+  console.log(`Found ${threads.length} threads with deal-q3 label`);
+  
+  // Test 3: Check current user
+  const currentUser = Session.getActiveUser().getEmail();
+  console.log(`Current user: ${currentUser}`);
+  
+  // Test 4: Verify spreadsheet
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  let sheet = ss.getSheetByName('Email Activity Log');
+  if (!sheet) {
+    sheet = ss.insertSheet('Email Activity Log');
+    sheet.appendRow(['Date', 'Time', 'Team Member', 'Outbound', 'Inbound', 'Tag', 'Synced to DPS']);
+    console.log('Created Email Activity Log sheet');
+  } else {
+    console.log('Email Activity Log sheet exists');
+  }
+}
+
+/**
+ * Generates a daily email activity report
+ */
+function generateDailyEmailReport() {
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    let reportSheet = ss.getSheetByName('Daily Email Report');
+    
+    if (!reportSheet) {
+      reportSheet = ss.insertSheet('Daily Email Report');
+      reportSheet.appendRow([
+        'Date',
+        'Team Member',
+        'Outbound Emails',
+        'Inbound Emails',
+        'Total Activity',
+        'deal-q3 Tagged',
+        'Last Updated'
+      ]);
+      
+      // Format header
+      reportSheet.getRange(1, 1, 1, 7)
+        .setBackground('#E8EAED')
+        .setFontWeight('bold');
+      
+      // Set column widths
+      reportSheet.setColumnWidths(1, 7, 150);
+    }
+    
+    const today = new Date();
+    const dateStr = today.toISOString().split('T')[0];
+    
+    // Get activity from Email Activity Log
+    const activitySheet = ss.getSheetByName('Email Activity Log');
+    const activityData = activitySheet.getDataRange().getValues();
+    const headers = activityData[0];
+    const rows = activityData.slice(1);
+    
+    // Filter today's activity
+    const todayActivity = rows.filter(row => row[0] === dateStr);
+    
+    // Calculate metrics per team member
+    Object.values(TEAM_CONFIG.MEMBERS).forEach(member => {
+      const memberActivity = todayActivity.filter(row => row[2] === member.name);
+      const outbound = memberActivity.reduce((sum, row) => sum + row[3], 0);
+      const inbound = memberActivity.reduce((sum, row) => sum + row[4], 0);
+      const total = outbound + inbound;
+      const taggedEmails = memberActivity.filter(row => row[5] === 'deal-q3').length;
+      
+      // Check if we already have an entry for this member today
+      const existingRows = reportSheet.getDataRange().getValues();
+      const existingRowIndex = existingRows.findIndex(row => 
+        row[0] === dateStr && row[1] === member.name
+      );
+      
+      const rowData = [
+        dateStr,
+        member.name,
+        outbound,
+        inbound,
+        total,
+        taggedEmails,
+        new Date().toLocaleString()
+      ];
+      
+      if (existingRowIndex > 0) {
+        // Update existing row
+        reportSheet.getRange(existingRowIndex + 1, 1, 1, 7).setValues([rowData]);
+      } else {
+        // Add new row
+        reportSheet.appendRow(rowData);
+      }
+    });
+    
+    // Sort by date descending and team member
+    const dataRange = reportSheet.getDataRange();
+    dataRange.sort([{column: 1, ascending: false}, {column: 2, ascending: true}]);
+    
+    // Format numbers
+    reportSheet.getRange(2, 3, reportSheet.getLastRow() - 1, 3)
+      .setNumberFormat('#,##0');
+    
+    // Add conditional formatting for tagged emails
+    const taggedColumn = 6;
+    const lastRow = reportSheet.getLastRow();
+    const taggedRange = reportSheet.getRange(2, taggedColumn, lastRow - 1, 1);
+    
+    const rule = SpreadsheetApp.newConditionalFormatRule()
+      .whenNumberGreaterThan(0)
+      .setBackground('#b7e1cd')
+      .setRanges([taggedRange])
+      .build();
+    
+    reportSheet.setConditionalFormatRules([rule]);
+    
+    // Show confirmation
+    showMessage('Report Generated', 
+      'Daily email report has been updated.\n' +
+      'Check the "Daily Email Report" sheet for details.');
+    
+  } catch (error) {
+    console.error('Failed to generate report:', error);
+    showMessage('Error', 'Failed to generate report: ' + error.toString(), true);
+  }
+}
+
+/**
+ * Modified getDealMetrics to include email activity
+ */
+function getDealMetrics(dateStr) {
+  // Get existing metrics
+  const metrics = {
+    outboundEmails: 0,
+    inboundReplies: 0,
+    proposalsSent: 0,
+    dealsWon: 0,
+    taggedEmails: 0  // New metric for tagged emails
+  };
+
+  // Get Notion metrics
+  const response = queryNotionDb(DEALS_DB_ID, {
+    filter: {
+      and: [
+        {
+          property: "Last Updated (time)",
+          last_edited_time: {
+            equals: dateStr
+          }
+        }
+      ]
+    }
+  });
+
+  response.forEach(page => {
+    const status = page.properties['deal status']?.status?.name;
+    if (status) {
+      const statusLower = status.toLowerCase();
+      const lastEditTime = new Date(page.last_edited_time).toISOString().split('T')[0];
+      if (lastEditTime === dateStr) {
+        if (statusLower === 'email sent') metrics.outboundEmails++;
+        if (statusLower === 'new inbound lead') metrics.inboundReplies++;
+        if (statusLower === 'proposal') metrics.proposalsSent++;
+        if (statusLower === 'won') metrics.dealsWon++;
+      }
+    }
+  });
+
+  // Add email activity from Daily Email Report
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const reportSheet = ss.getSheetByName('Daily Email Report');
+  
+  if (reportSheet) {
+    const data = reportSheet.getDataRange().getValues();
+    const todayRows = data.slice(1).filter(row => row[0] === dateStr);
+    
+    todayRows.forEach(row => {
+      metrics.outboundEmails += row[2] || 0;  // Outbound count
+      metrics.inboundReplies += row[3] || 0;  // Inbound count
+      metrics.taggedEmails += row[5] || 0;    // Tagged emails
+    });
+  }
+
+  return metrics;
+}
+
+/**
+ * Configuration for performance tracking
+ */
+const PERFORMANCE_CONFIG = {
+  TAGS: {
+    DEALS: 'deal-q3',
+    PROPOSAL: 'proposal',
+    OPS: 'OPS'
+  },
+  POINTS: {
+    // DPS Points
+    QUALIFIED_CONTACT: 1,
+    NON_QUALIFIED_CONTACT: 0.01,
+    OUTBOUND_EMAIL: 0.1,
+    INBOUND_REPLY: 0.1,
+    PROPOSAL_SENT: 10,
+    DEAL_WON: 100,
+    // OPS Points
+    OPS_EMAIL_SENT: 0.2,
+    OPS_EMAIL_RESOLVED: 0.5,
+    OPS_TASK_COMPLETED: 1
+  }
+};
+
+/**
+ * Generates a daily performance report including both DPS and OPS
+ */
+function generateDailyPerformanceReport() {
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    let reportSheet = ss.getSheetByName('Daily Performance Report');
+    
+    if (!reportSheet) {
+      reportSheet = ss.insertSheet('Daily Performance Report');
+      reportSheet.appendRow([
+        'Date',
+        'Team Member',
+        // DPS Metrics
+        'Outbound Emails',
+        'Inbound Emails',
+        'deal-q3 Tagged',
+        'DPS Score',
+        // OPS Metrics
+        'Ops Emails',
+        'Ops Resolved',
+        'Ops Tasks Done',
+        'OPS Score',
+        // Total
+        'Total Score',
+        'Last Updated'
+      ]);
+      
+      // Format header
+      const headerRange = reportSheet.getRange(1, 1, 1, 12);
+      headerRange.setBackground('#E8EAED')
+        .setFontWeight('bold')
+        .setWrap(true);
+      
+      // Set column widths
+      reportSheet.setColumnWidths(1, 12, 120);
+      
+      // Add section colors
+      reportSheet.getRange(1, 3, 1, 4).setBackground('#fce8e6');  // DPS section
+      reportSheet.getRange(1, 7, 1, 4).setBackground('#e6f4ea');  // OPS section
+    }
+    
+    const today = new Date();
+    const dateStr = today.toISOString().split('T')[0];
+    
+    // Get activity from Email Activity Log
+    const activitySheet = ss.getSheetByName('Email Activity Log');
+    const activityData = activitySheet.getDataRange().getValues();
+    const rows = activityData.slice(1);
+    
+    // Filter today's activity
+    const todayActivity = rows.filter(row => row[0] === dateStr);
+    
+    // Calculate metrics per team member
+    Object.values(TEAM_CONFIG.MEMBERS).forEach(member => {
+      const memberActivity = todayActivity.filter(row => row[2] === member.name);
+      
+      // DPS Metrics
+      const outbound = memberActivity.reduce((sum, row) => sum + row[3], 0);
+      const inbound = memberActivity.reduce((sum, row) => sum + row[4], 0);
+      const dealTagged = memberActivity.filter(row => [PERFORMANCE_CONFIG.TAGS.DEALS, PERFORMANCE_CONFIG.TAGS.PROPOSAL].includes(row[5])).length;
+      
+      // OPS Metrics
+      const opsEmails = memberActivity.filter(row => row[5] === PERFORMANCE_CONFIG.TAGS.OPS).length;
+      const opsResolved = memberActivity.filter(row => 
+        row[5] === PERFORMANCE_CONFIG.TAGS.OPS && row[6] === 'Resolved'
+      ).length;
+      
+      // Get completed ops tasks
+      const opsTasksCompleted = getCompletedOpsTasks(dateStr, member.email);
+      
+      // Calculate scores
+      const dpsScore = calculateDPSScore({
+        outboundEmails: outbound,
+        inboundReplies: inbound,
+        dealTagged: dealTagged
+      });
+      
+      const opsScore = calculateOPSScore({
+        opsEmails: opsEmails,
+        opsResolved: opsResolved,
+        opsTasksCompleted: opsTasksCompleted
+      });
+      
+      const totalScore = dpsScore + opsScore;
+      
+      const rowData = [
+        dateStr,
+        member.name,
+        // DPS Metrics
+        outbound,
+        inbound,
+        dealTagged,
+        dpsScore,
+        // OPS Metrics
+        opsEmails,
+        opsResolved,
+        opsTasksCompleted,
+        opsScore,
+        // Total
+        totalScore,
+        new Date().toLocaleString()
+      ];
+      
+      // Update or append row
+      const existingRows = reportSheet.getDataRange().getValues();
+      const existingRowIndex = existingRows.findIndex(row => 
+        row[0] === dateStr && row[1] === member.name
+      );
+      
+      if (existingRowIndex > 0) {
+        reportSheet.getRange(existingRowIndex + 1, 1, 1, 12).setValues([rowData]);
+      } else {
+        reportSheet.appendRow(rowData);
+      }
+    });
+    
+    // Sort and format
+    const dataRange = reportSheet.getDataRange();
+    dataRange.sort([{column: 1, ascending: false}, {column: 2, ascending: true}]);
+    
+    // Format numbers
+    reportSheet.getRange(2, 3, reportSheet.getLastRow() - 1, 9)
+      .setNumberFormat('#,##0.0');
+    
+    // Add conditional formatting
+    const rules = [
+      // DPS Score highlighting
+      SpreadsheetApp.newConditionalFormatRule()
+        .whenNumberGreaterThan(50)
+        .setBackground('#fce8e6')
+        .setRanges([reportSheet.getRange(2, 6, reportSheet.getLastRow() - 1, 1)])
+        .build(),
+      // OPS Score highlighting
+      SpreadsheetApp.newConditionalFormatRule()
+        .whenNumberGreaterThan(20)
+        .setBackground('#e6f4ea')
+        .setRanges([reportSheet.getRange(2, 10, reportSheet.getLastRow() - 1, 1)])
+        .build()
+    ];
+    
+    reportSheet.setConditionalFormatRules(rules);
+    
+    showMessage('Report Generated', 
+      'Daily performance report has been updated.\n' +
+      'Check the "Daily Performance Report" sheet for details.');
+    
+  } catch (error) {
+    console.error('Failed to generate report:', error);
+    showMessage('Error', 'Failed to generate report: ' + error.toString(), true);
+  }
+}
+
+/**
+ * Calculates DPS score from metrics
+ */
+function calculateDPSScore(metrics) {
+  const points = PERFORMANCE_CONFIG.POINTS;
+  return (
+    metrics.outboundEmails * points.OUTBOUND_EMAIL +
+    metrics.inboundReplies * points.INBOUND_REPLY +
+    metrics.dealTagged * points.QUALIFIED_CONTACT
+  );
+}
+
+/**
+ * Calculates OPS score from metrics
+ */
+function calculateOPSScore(metrics) {
+  const points = PERFORMANCE_CONFIG.POINTS;
+  return (
+    metrics.opsEmails * points.OPS_EMAIL_SENT +
+    metrics.opsResolved * points.OPS_EMAIL_RESOLVED +
+    metrics.opsTasksCompleted * points.OPS_TASK_COMPLETED
+  );
+}
+
+/**
+ * Sends detailed DPS report with Notion references (every 3 hours during business)
+ */
+/**
+ * Handles Telegram commands for DPS reporting
+ */
+/**
+ * Handles all DPS-related Telegram commands
+ */
+function handleDPSCommands(command, chatId) {
+  try {
+    switch (command) {
+      case '/dps':
+        sendDetailedDPSReport(true); // true indicates it's a manual request
+        return "📊 Generating DPS report...";
+        
+      case '/dps_today':
+        const todayMetrics = getDPSMetrics(new Date());
+        return `📊 Quick DPS Update:\n` +
+               `• Current Score: ${todayMetrics.totalDPS}\n` +
+               `• Target: 25 (${Math.round(todayMetrics.totalDPS/25*100)}% achieved)`;
+        
+      case '/dps_deals':
+        return getDealsSummary();
+        
+      case '/dps_monitor':
+        return monitorDPSUpdates();
+        
+      case '/dps_help':
+        return `🎯 *DPS Commands*\n\n` +
+               `• /dps - Full DPS report with Notion links\n` +
+               `• /dps_today - Quick current score\n` +
+               `• /dps_deals - Today's deal activity\n` +
+               `• /dps_monitor - Check update status\n` +
+               `• /dps_help - Show this help message`;
+               
+      default:
+        return null; // Not a DPS command
+    }
+  } catch (error) {
+    console.error('Failed to handle DPS command:', error);
+    return "❌ Error processing command. Please try again.";
+  }
+}
+
+/**
+ * Gets a summary of today's deal activity
+ */
+/**
+ * Tests Telegram bot connection and DPS reporting
+ */
+/**
+ * Checks Notion database structure and property names
+ */
+function checkNotionProperties() {
+  console.log('Checking Notion database properties...');
+  
+  // Test deals database
+  console.log('\nChecking DEALS database...');
+  let response = UrlFetchApp.fetch(`https://api.notion.com/v1/databases/${DEALS_DB_ID}`, {
+    method: 'get',
+    headers: {
+      "Authorization": `Bearer ${NOTION_TOKEN}`,
+      "Notion-Version": "2022-06-28"
+    },
+    muteHttpExceptions: true
+  });
+  let dbInfo = JSON.parse(response.getContentText());
+  console.log('DEALS properties:', Object.keys(dbInfo.properties));
+  
+  // Test contacts database
+  console.log('\nChecking CONTACTS database...');
+  response = UrlFetchApp.fetch(`https://api.notion.com/v1/databases/${CONTACTS_DB_ID}`, {
+    method: 'get',
+    headers: {
+      "Authorization": `Bearer ${NOTION_TOKEN}`,
+      "Notion-Version": "2022-06-28"
+    },
+    muteHttpExceptions: true
+  });
+  dbInfo = JSON.parse(response.getContentText());
+  console.log('CONTACTS properties:', Object.keys(dbInfo.properties));
+  
+  // Test DPS database
+  console.log('\nChecking DPS database...');
+  response = UrlFetchApp.fetch(`https://api.notion.com/v1/databases/${SALES_DPS_DB_ID}`, {
+    method: 'get',
+    headers: {
+      "Authorization": `Bearer ${NOTION_TOKEN}`,
+      "Notion-Version": "2022-06-28"
+    },
+    muteHttpExceptions: true
+  });
+  dbInfo = JSON.parse(response.getContentText());
+  console.log('DPS properties:', Object.keys(dbInfo.properties));
+  
+  return 'Database properties checked. See execution log.';
+}
+
+function testTelegramDPS() {
+  try {
+    console.log('Testing Telegram bot connection...');
+    
+    // 1. Check if we have token and chat ID
+    if (!SCRIPT_PROPERTIES.getProperty('TELEGRAM_BOT_TOKEN')) {
+      throw new Error('Telegram bot token not found in script properties');
+    }
+    if (!SCRIPT_PROPERTIES.getProperty('TELEGRAM_CHAT_ID')) {
+      throw new Error('Telegram chat ID not found in script properties');
+    }
+    
+    // 2. Send test message
+    const testMessage = '🧪 *DPS BOT TEST*\n\n' +
+                       'Testing Telegram connectivity...\n' +
+                       `Time: ${new Date().toLocaleString()}`;
+    
+    sendTelegramMessage(testMessage);
+    console.log('Test message sent');
+    
+    // 3. Test DPS commands
+    handleDPSCommands('/dps_today');
+    console.log('DPS today command tested');
+    
+    handleDPSCommands('/dps_deals');
+    console.log('DPS deals command tested');
+    
+    // 4. Send full report
+    sendDetailedDPSReport(true);
+    console.log('Full DPS report tested');
+    
+    return 'All tests completed! Check your Telegram for messages.';
+    
+  } catch (error) {
+    console.error('Telegram test failed:', error);
+    return `Test failed: ${error.message}`;
+  }
+}
+
+/**
+ * Monitors DPS updates and sends a notification if something changed
+ */
+function monitorDPSUpdates() {
+  try {
+    console.log('Checking for DPS updates...');
+    
+    // 1. Check spreadsheet updates
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const reportSheet = ss.getSheetByName('DPS Report');
+    const lastRow = reportSheet.getLastRow();
+    const lastUpdate = reportSheet.getRange(lastRow, 1, 1, reportSheet.getLastColumn()).getValues()[0];
+    
+    // 2. Check Notion updates
+    const today = new Date().toISOString().split('T')[0];
+    const notionResponse = queryNotionDb(SALES_DPS_DB_ID, {
+      filter: {
+        property: "Date",
+        date: {
+          equals: today
+        }
+      }
+    });
+    
+    let message = `📊 *DPS Update Monitor*\n\n`;
+    message += `Last Spreadsheet Update:\n`;
+    message += `• Date: ${lastUpdate[0]}\n`;
+    message += `• DPS: ${lastUpdate[1]}\n`;
+    message += `• Qualified: ${lastUpdate[2]}\n`;
+    message += `• Outbound: ${lastUpdate[5]}\n\n`;
+    
+    message += `Notion DPS Database:\n`;
+    message += `• Records today: ${notionResponse.length}\n`;
+    if (notionResponse.length > 0) {
+      const latestRecord = notionResponse[0];
+      message += `• Latest DPS: ${latestRecord.properties['Total DPS']?.number || 0}\n`;
+    }
+    
+    message += `\nNext updates:\n`;
+    const now = new Date();
+    const hour = now.getHours();
+    if (hour >= 9 && hour < 21) {
+      message += `• Every 10 minutes (business hours)\n`;
+    } else {
+      message += `• Every 2 hours (after hours)\n`;
+    }
+    
+    sendTelegramMessage(message);
+    return 'Monitor report sent to Telegram';
+    
+  } catch (error) {
+    console.error('Monitor failed:', error);
+    return `Monitor failed: ${error.message}`;
+  }
+}
+
+function getDealsSummary() {
+  try {
+    const dateStr = new Date().toISOString().split('T')[0];
+    const dealsResponse = queryNotionDb(DEALS_DB_ID, {
+      filter: {
+        property: "Last Updated (time)",
+        date: {
+          equals: dateStr
+        }
+      }
+    });
+    
+    let summary = "📋 *Today's Deals*\n\n";
+    let counts = {
+      new: 0,
+      proposal: 0,
+      highIntent: 0,
+      won: 0
+    };
+    
+    dealsResponse.forEach(deal => {
+      const status = deal.properties.Status?.select?.name?.toLowerCase();
+      if (status === 'proposal') counts.proposal++;
+      if (status === 'won') counts.won++;
+      if (status === 'high intent') counts.highIntent++;
+      if (deal.created_time.split('T')[0] === dateStr) counts.new++;
+    });
+    
+    summary += `🆕 New Deals: ${counts.new}\n`;
+    summary += `📝 Proposals: ${counts.proposal}\n`;
+    summary += `🔥 High Intent: ${counts.highIntent}\n`;
+    summary += `🏆 Won: ${counts.won}\n`;
+    
+    return summary;
+  } catch (error) {
+    console.error('Failed to get deals summary:', error);
+    return "❌ Error getting deals summary";
+  }
+}
+
+function sendDetailedDPSReport(isManualRequest = false) {
+  try {
+    console.log(`Generating detailed DPS report... (Manual: ${isManualRequest})`);
+    const source = isManualRequest ? 'Manual request' : 'Scheduled';
+    
+    const now = new Date();
+    const metrics = getDPSMetrics(now);
+    const dateStr = now.toISOString().split('T')[0];
+    
+    // Get detailed deal activity
+    const dealsResponse = queryNotionDb(DEALS_DB_ID, {
+      filter: {
+        property: "Last Updated (time)",
+        date: {
+          equals: dateStr
+        }
+      }
+    });
+    
+    // Track deals by status
+    let dealsByStatus = {
+      new: [],
+      proposal: [],
+      won: [],
+      highIntent: []
+    };
+    
+    dealsResponse.forEach(deal => {
+      const status = deal.properties.Status?.select?.name?.toLowerCase();
+      const dealName = getDealTitle(deal);
+      const dealUrl = `https://notion.so/${deal.id.replace(/-/g, '')}`;
+      const dealRef = `<a href="${dealUrl}">${dealName}</a>`;
+      
+      if (status === 'proposal') dealsByStatus.proposal.push(dealRef);
+      if (status === 'won') dealsByStatus.won.push(dealRef);
+      if (status === 'high intent') dealsByStatus.highIntent.push(dealRef);
+      if (deal.created_time.split('T')[0] === dateStr) dealsByStatus.new.push(dealRef);
+    });
+    
+    // Build report message
+    let message = `🎯 *DPS Status Report*\n` +
+                 `📅 ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()}\n` +
+                 `📊 ${source}\n\n`;
+    
+    // Current DPS
+    message += `📊 Current DPS: ${metrics.totalDPS}\n`;
+    message += `🎯 Daily Target: 25 (${Math.round(metrics.totalDPS/25*100)}% achieved)\n\n`;
+    
+    // Activity Breakdown
+    message += `*Today's Activity:*\n`;
+    message += `• 📧 Outbound: ${metrics.deals.outboundEmails}\n`;
+    message += `• 📥 Inbound: ${metrics.deals.inboundReplies}\n`;
+    message += `• ✨ Qualified Leads: ${metrics.contacts.qualified}\n`;
+    
+    // Deal Activity with Notion Links
+    if (dealsByStatus.new.length > 0) {
+      message += `\n🆕 *New Deals Created:*\n`;
+      dealsByStatus.new.forEach(deal => message += `• ${deal}\n`);
+    }
+    
+    if (dealsByStatus.proposal.length > 0) {
+      message += `\n📋 *Proposals Sent:*\n`;
+      dealsByStatus.proposal.forEach(deal => message += `• ${deal}\n`);
+    }
+    
+    if (dealsByStatus.highIntent.length > 0) {
+      message += `\n🔥 *High Intent Deals:*\n`;
+      dealsByStatus.highIntent.forEach(deal => message += `• ${deal}\n`);
+    }
+    
+    if (dealsByStatus.won.length > 0) {
+      message += `\n🏆 *Deals Won:*\n`;
+      dealsByStatus.won.forEach(deal => message += `• ${deal}\n`);
+    }
+    
+    // Remaining Target
+    const remainingDPS = Math.max(0, 25 - metrics.totalDPS);
+    if (remainingDPS > 0) {
+      message += `\n🎯 *To Reach Daily Target:*\n`;
+      message += `Need ${remainingDPS} more points. You could:\n`;
+      message += `• Send ${Math.round(remainingDPS/0.1)} outbound emails (0.1 pts each)\n`;
+      message += `• OR Qualify ${Math.ceil(remainingDPS)} leads (1 pt each)\n`;
+      message += `• OR Send ${Math.ceil(remainingDPS/10)} proposals (10 pts each)\n`;
+    }
+    
+    sendTelegramMessage(message);
+    console.log('Detailed report sent successfully');
+    
+  } catch (error) {
+    console.error('Failed to send detailed report:', error);
+  }
+}
+
+/**
+ * Checks if there are any changes in DPS metrics compared to last update
+ */
+function checkForDPSChanges(currentMetrics) {
+  if (!currentMetrics || !currentMetrics.contacts) {
+    console.warn('checkForDPSChanges: currentMetrics missing, treating as changed');
+    return true;
+  }
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const reportSheet = ss.getSheetByName('DPS Report');
+    
+    if (!reportSheet) return true; // If no sheet exists, consider it a change
+    
+    const totalRows = reportSheet.getLastRow();
+    if (totalRows < 2) return true; // If no data exists, consider it a change
+    
+    // Latest entry is on row 2 (row 1 = header)
+    const lastMetrics = reportSheet.getRange(2, 1, 1, 8).getValues()[0];
+    
+    // Compare key metrics
+    const hasChanges = 
+      currentMetrics.contacts.qualified !== lastMetrics[2] ||
+      currentMetrics.contacts.nonQualified !== lastMetrics[3] ||
+      currentMetrics.deals.outboundEmails !== lastMetrics[5] ||
+      currentMetrics.deals.inboundReplies !== lastMetrics[6] ||
+      currentMetrics.deals.proposalsSent !== lastMetrics[7];
+    
+    console.log('Metrics comparison:', {
+      current: {
+        qualified: currentMetrics.contacts.qualified,
+        nonQualified: currentMetrics.contacts.nonQualified,
+        outbound: currentMetrics.deals.outboundEmails,
+        inbound: currentMetrics.deals.inboundReplies,
+        proposals: currentMetrics.deals.proposalsSent
+      },
+      last: {
+        qualified: lastMetrics[2],
+        nonQualified: lastMetrics[3],
+        outbound: lastMetrics[5],
+        inbound: lastMetrics[6],
+        proposals: lastMetrics[7]
+      },
+      hasChanges: hasChanges
+    });
+    
+    return hasChanges;
+    
+  } catch (error) {
+    console.error('Error checking for DPS changes:', error);
+    return true; // On error, better to update than miss changes
+  }
+}
+
+/**
+ * Retrieves the latest DPS metrics from the 'DPS Report' sheet (row 2).
+ */
+function getLastDPSMetrics() {
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const sheet = ss.getSheetByName('DPS Report');
+    if (!sheet || sheet.getLastRow() < 2) {
+      return { contacts: { qualified: 0, nonQualified: 0, total: 0 }, deals: { outboundEmails: 0, inboundReplies: 0, proposalsSent: 0, dealsWon: 0 } };
+    }
+    const row = sheet.getRange(2, 1, 1, 8).getValues()[0];
+    return {
+      contacts: {
+        qualified: row[2],
+        nonQualified: row[3],
+        total: row[4]
+      },
+      deals: {
+        outboundEmails: row[5],
+        inboundReplies: row[6],
+        proposalsSent: row[7],
+        dealsWon: 0 // Not captured in sheet
+      }
+    };
+  } catch (e) {
+    console.error('getLastDPSMetrics error:', e);
+    return { contacts: { qualified: 0, nonQualified: 0, total: 0 }, deals: { outboundEmails: 0, inboundReplies: 0, proposalsSent: 0, dealsWon: 0 } };
+  }
+}
+
+/**
+ * Sends an hourly "General's Letter" summary (once per hour).
+ */
+function maybeSendGeneralsLetter(metrics) {
+  try {
+    const now = new Date();
+    if (now.getMinutes() !== 0) return; // Only at the top of the hour
+
+    const props = PropertiesService.getScriptProperties();
+    const hourKey = now.toISOString().slice(0, 13); // e.g., 2025-08-05T14
+    if (props.getProperty('LAST_GENERALS_LETTER') === hourKey) return;
+
+    const GOAL = 100;
+    let message = `📜 *General's Letter* (${now.toLocaleTimeString()})\n\n`;
+    message += `🎯 Daily Goal: *${GOAL} DPS*\nCurrent: *${metrics.totalDPS}*\n\n`;
+    message += `✨ Qualified: ${metrics.contacts.qualified}\n`;
+    message += `📧 Outbound: ${metrics.deals.outboundEmails}\n`;
+    message += `📥 Inbound: ${metrics.deals.inboundReplies}\n`;
+    message += `📋 Proposals: ${metrics.deals.proposalsSent}\n`;
+    message += `🏆 Deals Won: ${metrics.deals.dealsWon}\n`;
+
+    sendTelegramMessage(message);
+    props.setProperty('LAST_GENERALS_LETTER', hourKey);
+  } catch (e) {
+    console.error("General's Letter failed:", e);
+  }
+}
+
+/**
+ * Gets completed operations tasks for a team member
+ */
+function getCompletedOpsTasks(dateStr, memberEmail) {
+  try {
+    // Query Notion for completed ops tasks
+    const response = queryNotionDb(TASKS_DATABASE_ID, {
+      filter: {
+        and: [
+          {
+            property: "status",
+            status: {
+              equals: "completed"
+            }
+          },
+          {
+            property: "Tags",
+            multi_select: {
+              contains: "ops"
+            }
+          },
+          {
+            property: "Last Updated (time)",
+            date: {
+              equals: dateStr
+            }
+          },
+          {
+            property: "Assigned To",
+            email: {
+              equals: memberEmail
+            }
+          }
+        ]
+      }
+    });
+    
+    return response.length;
+  } catch (error) {
+    console.error('Error getting completed ops tasks:', error);
+    return 0;
+  }
+}
