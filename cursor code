@@ -84,33 +84,39 @@ function syncLeadsToNotion() {
     return;
   }
 
+  // Collect status changes in memory and write the whole column once at the
+  // end, instead of one sheet call per row.
+  const statusColumn = values.map(r => [r[syncStatusCol - 1]]);
+  let statusChanged = false;
+  const setStatus = (rowIndex, status) => {
+    statusColumn[rowIndex][0] = status;
+    statusChanged = true;
+  };
+
+  // Apps Script kills a run at 6 minutes without running `finally`, so stop
+  // at 5 and save progress; the next trigger run picks up the remaining rows.
+  const startedAt = Date.now();
+  const TIME_BUDGET_MS = 5 * 60 * 1000;
+
+  try {
   // Process rows starting from the second row (index 1)
   for (let i = 1; i < values.length; i++) {
+    if (Date.now() - startedAt > TIME_BUDGET_MS) {
+      console.warn(`Time budget reached at row ${i + 1}; remaining rows sync on the next run.`);
+      break;
+    }
     const row = values[i];
     const syncStatus = row[syncStatusCol - 1];
     const isQualified = row[qualifiedCol - 1];
     const fullName = row[nameCol - 1];
-
-    console.log(`\nProcessing row ${i + 1}:`, {
-      name: fullName,
-      qualified: isQualified,
-      syncStatus: syncStatus
-    });
 
     // Skip if no name, already processed, or not qualified
     if (!fullName || 
         syncStatus === 'Synced' || 
         syncStatus === 'Skipped (Duplicate)' ||
         isQualified !== 'Yes') {
-      console.log(`Skipping row ${i + 1}. Reason:`, {
-        noName: !fullName,
-        alreadySynced: syncStatus === 'Synced',
-        isDuplicate: syncStatus === 'Skipped (Duplicate)',
-        notQualified: isQualified !== 'Yes'
-      });
       if (isQualified !== 'Yes' && !syncStatus) {
-        sheet.getRange(i + 1, syncStatusCol)
-             .setValue('Skipped (Not Qualified)');
+        setStatus(i, 'Skipped (Not Qualified)');
       }
       continue;
     }
@@ -123,38 +129,38 @@ function syncLeadsToNotion() {
       const existingContact = findContactByName(fullName);
       if (existingContact) {
         console.log(`Duplicate found in Notion:`, existingContact);
-        sheet.getRange(i + 1, syncStatusCol).setValue('Skipped (Duplicate)');
+        setStatus(i, 'Skipped (Duplicate)');
         continue;
       }
 
       // 2. Prepare Notion page properties from sheet data
       console.log('Building Notion properties...');
       const notionProperties = buildNotionProperties(row, headers);
-      console.log('Notion properties:', notionProperties);
-      
       // 3. Create the page in Notion
       console.log('Creating page in Notion...');
       const createResponse = createNotionPage(CONTACTS_DB_ID, notionProperties);
       const responseCode = createResponse.getResponseCode();
       const responseBody = createResponse.getContentText();
       
-      console.log('Notion API response:', {
-        code: responseCode,
-        body: responseBody
-      });
-      
       if (responseCode === 200) {
         console.log(`✅ Successfully synced "${fullName}" to Notion.`);
-        sheet.getRange(i + 1, syncStatusCol).setValue('Synced');
+        setStatus(i, 'Synced');
       } else {
         const errorMsg = JSON.parse(responseBody).message;
         console.error(`❌ Failed to sync "${fullName}". Error: ${errorMsg}`);
-        sheet.getRange(i + 1, syncStatusCol).setValue(`Error: ${errorMsg}`);
+        setStatus(i, `Error: ${errorMsg}`);
       }
 
     } catch (e) {
       console.error(`An unexpected error occurred for row ${i + 1} (${fullName}):`, e);
-      sheet.getRange(i + 1, syncStatusCol).setValue(`Error: ${e.message}`);
+      setStatus(i, `Error: ${e.message}`);
+    }
+  }
+  } finally {
+    // Runs even if a row throws unexpectedly, so finished rows are still
+    // marked and won't be sent to Notion twice next run.
+    if (statusChanged) {
+      sheet.getRange(1, syncStatusCol, statusColumn.length, 1).setValues(statusColumn);
     }
   }
   console.log('✅ Lead sync process completed.');
@@ -238,7 +244,6 @@ function buildNotionProperties(row, headers) {
     };
   }
 
-  console.log('Built Notion properties:', properties);
   return properties;
 }
 
@@ -265,6 +270,7 @@ function findContactByName(name) {
  * @return {HTTPResponse} The response from the UrlFetchApp call.
  */
 function createNotionPage(databaseId, properties) {
+  clearNotionQueryCache_(); // data changed, cached query results are stale
   return UrlFetchApp.fetch("https://api.notion.com/v1/pages", {
     method: "post",
     headers: {
@@ -284,22 +290,151 @@ function createNotionPage(databaseId, properties) {
  * @return {Array} An array of page results.
  */
 function queryNotionDb(databaseId, payload) {
-  const res = UrlFetchApp.fetch(`https://api.notion.com/v1/databases/${databaseId}/query`, {
-    method: 'post',
-    headers: {
-      "Authorization": `Bearer ${NOTION_TOKEN}`,
-      "Notion-Version": "2022-06-28",
-      "Content-Type": "application/json"
-    },
-    payload: JSON.stringify(payload),
-    muteHttpExceptions: true
-  });
-  const responseText = res.getContentText();
-  if (res.getResponseCode() !== 200) {
+  payload = payload || {};
+  // Identical queries within one run (e.g. the hourly job asks for today's
+  // deals several times) are answered from memory instead of refetched.
+  const cacheKey = databaseId + '|' + JSON.stringify(payload);
+  if (_runCache.notion[cacheKey]) return _runCache.notion[cacheKey];
+
+  // Notion returns at most 100 rows per call. Follow `next_cursor` so counts
+  // are not silently capped at 100, but stop at NOTION_MAX_PAGES so one huge
+  // database can't exhaust the script's memory.
+  // A caller that sets page_size explicitly gets just that one page.
+  const singlePage = payload.page_size !== undefined;
+  const results = [];
+  let cursor;
+  for (let page = 0; page < NOTION_MAX_PAGES; page++) {
+    const body = Object.assign({}, payload);
+    if (!singlePage) body.page_size = 100;
+    if (cursor) body.start_cursor = cursor;
+
+    const res = UrlFetchApp.fetch(`https://api.notion.com/v1/databases/${databaseId}/query`, {
+      method: 'post',
+      headers: {
+        "Authorization": `Bearer ${NOTION_TOKEN}`,
+        "Notion-Version": "2022-06-28",
+        "Content-Type": "application/json"
+      },
+      payload: JSON.stringify(body),
+      muteHttpExceptions: true
+    });
+    const responseText = res.getContentText();
+    if (res.getResponseCode() !== 200) {
       console.error(`Notion query failed: ${responseText}`);
-      return [];
+      return results;
+    }
+    const data = JSON.parse(responseText);
+    Array.prototype.push.apply(results, data.results);
+    if (singlePage || !data.has_more) {
+      _runCache.notion[cacheKey] = results;
+      return results;
+    }
+    cursor = data.next_cursor;
   }
-  return JSON.parse(responseText).results;
+  console.warn(`Notion query on ${databaseId} stopped at ${results.length} rows (NOTION_MAX_PAGES). Add a tighter filter.`);
+  _runCache.notion[cacheKey] = results;
+  return results;
+}
+
+
+// === MEMORY & PERFORMANCE HELPERS ===
+
+const NOTION_MAX_PAGES = 20;   // up to 2,000 rows per Notion query
+const LOG_RETENTION_DAYS = 60; // raw rows older than this are removed by pruneOldLogRows()
+
+/**
+ * Per-run cache. Apps Script starts fresh on every execution, so this only
+ * lives for one run: it stops the same sheet or Notion query being loaded
+ * into memory several times in a row, and never holds stale data between runs.
+ */
+const _runCache = { notion: {}, sheets: {}, spreadsheet: null };
+
+function clearNotionQueryCache_() {
+  _runCache.notion = {};
+}
+
+/** Opens the tracking spreadsheet once per run. */
+function getTrackingSpreadsheet_() {
+  if (!_runCache.spreadsheet) {
+    _runCache.spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+  }
+  return _runCache.spreadsheet;
+}
+
+/**
+ * Returns all values of a sheet in the tracking spreadsheet (header included),
+ * read once per run. Returns null if the sheet doesn't exist.
+ * Call invalidateSheetCache_(name) after writing to that sheet.
+ */
+function getSheetValuesCached_(sheetName) {
+  if (!(sheetName in _runCache.sheets)) {
+    const sheet = getTrackingSpreadsheet_().getSheetByName(sheetName);
+    _runCache.sheets[sheetName] = sheet ? sheet.getDataRange().getValues() : null;
+  }
+  return _runCache.sheets[sheetName];
+}
+
+function invalidateSheetCache_(sheetName) {
+  delete _runCache.sheets[sheetName];
+}
+
+/**
+ * Normalises a date cell to 'yyyy-MM-dd'. Sheets turns a written
+ * '2026-12-01' into a Date object, so comparing the raw cell with a string
+ * (row[0] === dateStr) never matches.
+ */
+function toDateKey_(value) {
+  if (value instanceof Date) {
+    return Utilities.formatDate(value, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  }
+  return String(value || '').slice(0, 10);
+}
+
+/** Data rows (no header) of a log sheet whose first column is the given date. */
+function getLogRowsForDate_(sheetName, dateStr) {
+  const values = getSheetValuesCached_(sheetName);
+  if (!values) return [];
+  return values.slice(1).filter(row => toDateKey_(row[0]) === dateStr);
+}
+
+/**
+ * Deletes raw log rows older than LOG_RETENTION_DAYS so the sheets the hourly
+ * jobs read stay small. Daily totals are kept in "Daily Performance Report",
+ * which this does not touch.
+ */
+function pruneOldLogRows() {
+  const cutoff = new Date(Date.now() - LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  const cutoffKey = toDateKey_(cutoff);
+  const ss = getTrackingSpreadsheet_();
+  ['Email Activity Log', 'Daily Email Report'].forEach(name => {
+    const sheet = ss.getSheetByName(name);
+    if (!sheet || sheet.getLastRow() < 2) return;
+    const dates = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+    // Walk from the bottom so deleting a row doesn't shift rows still to check;
+    // group consecutive old rows into one deleteRows call.
+    let removed = 0;
+    let runEnd = -1;
+    for (let i = dates.length - 1; i >= -1; i--) {
+      const isOld = i >= 0 && toDateKey_(dates[i][0]) < cutoffKey && dates[i][0] !== '';
+      if (isOld && runEnd === -1) runEnd = i;
+      if (!isOld && runEnd !== -1) {
+        sheet.deleteRows(i + 3, runEnd - i); // +2 for header/1-based, +1 for the row after i
+        removed += runEnd - i;
+        runEnd = -1;
+      }
+    }
+    invalidateSheetCache_(name);
+    console.log(`pruneOldLogRows: removed ${removed} row(s) older than ${cutoffKey} from "${name}"`);
+  });
+}
+
+/** Run once to prune old log rows automatically every night (around 3am). */
+function setupLogCleanup() {
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() === 'pruneOldLogRows')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('pruneOldLogRows').timeBased().everyDays(1).atHour(3).create();
+  showMessage('Log Cleanup', `Old log rows (over ${LOG_RETENTION_DAYS} days) will be removed every night.`);
 }
 
 
@@ -312,19 +447,14 @@ const DAILY_DPS_TARGET = 25;
  * Returns aggregate OPS metrics for today (emails, resolved, tasks, score)
  */
 function getTodayOpsMetrics() {
-  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-  const emailSheet = ss.getSheetByName('Email Activity Log');
   const dateStr = new Date().toISOString().split('T')[0];
   let opsEmails = 0, opsResolved = 0;
-  if (emailSheet) {
-    const rows = emailSheet.getDataRange().getValues().slice(1);
-    rows.forEach(r => {
-      if (r[0] === dateStr && r[5] === PERFORMANCE_CONFIG.TAGS.OPS) {
-        opsEmails++;
-        if (r[6] === 'Resolved') opsResolved++;
-      }
-    });
-  }
+  getLogRowsForDate_('Email Activity Log', dateStr).forEach(r => {
+    if (r[5] === PERFORMANCE_CONFIG.TAGS.OPS) {
+      opsEmails++;
+      if (r[6] === 'Resolved') opsResolved++;
+    }
+  });
   // Ops tasks completed (sum for all members)
   let opsTasks = 0;
   Object.values(TEAM_CONFIG.MEMBERS).forEach(m => {
@@ -410,98 +540,9 @@ const TEAM_CONFIG = {
   }
 };
 
-/**
- * Gets deal metrics for a specific team member
- */
-function getDealMetricsForMember(dateStr, memberEmail) {
-  // Get existing Notion metrics
-  const response = queryNotionDb(DEALS_DB_ID, {
-    filter: {
-      and: [
-        {
-          property: "Last Updated (time)",
-          last_edited_time: {
-            equals: dateStr
-          }
-        },
-        {
-          property: "Assigned To",
-          email: {
-            equals: memberEmail
-          }
-        }
-      ]
-    }
-  });
-
-  let outboundEmails = 0;
-  let inboundReplies = 0;
-  let proposalsSent = 0;
-  let dealsWon = 0;
-
-  response.forEach(page => {
-    const status = page.properties['deal status']?.status?.name;
-    if (status) {
-      const statusLower = status.toLowerCase();
-      const lastEditTime = new Date(page.last_edited_time).toISOString().split('T')[0];
-      if (lastEditTime === dateStr) {
-        if (statusLower === 'email sent') outboundEmails++;
-        if (statusLower === 'new inbound lead') inboundReplies++;
-        if (statusLower === 'proposal') proposalsSent++;
-        if (statusLower === 'won') dealsWon++;
-      }
-    }
-  });
-
-  // Add Gmail activity for this member
-  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-  const emailSheet = ss.getSheetByName('Email Activity Log');
-  if (emailSheet) {
-    const data = emailSheet.getDataRange().getValues();
-    const memberName = Object.values(TEAM_CONFIG.MEMBERS).find(m => m.email === memberEmail)?.name;
-    
-    data.slice(1).forEach(row => {
-      if (row[0] === dateStr && row[2] === memberName) {
-        outboundEmails += row[3]; // Outbound count
-        inboundReplies += row[4]; // Inbound count
-        
-        // Mark as synced
-        const rowIndex = data.indexOf(row) + 1;
-        emailSheet.getRange(rowIndex, 7).setValue('Yes');
-      }
-    });
-  }
-
-  return {
-    outboundEmails: outboundEmails,
-    inboundReplies: inboundReplies,
-    proposalsSent: proposalsSent,
-    dealsWon: dealsWon
-  };
-}
-
-/**
- * Modified getDealMetrics to get combined team metrics
- */
-function getDealMetrics(dateStr) {
-  let totalMetrics = {
-    outboundEmails: 0,
-    inboundReplies: 0,
-    proposalsSent: 0,
-    dealsWon: 0
-  };
-
-  // Get metrics for each team member
-  Object.values(TEAM_CONFIG.MEMBERS).forEach(member => {
-    const memberMetrics = getDealMetricsForMember(dateStr, member.email);
-    totalMetrics.outboundEmails += memberMetrics.outboundEmails;
-    totalMetrics.inboundReplies += memberMetrics.inboundReplies;
-    totalMetrics.proposalsSent += memberMetrics.proposalsSent;
-    totalMetrics.dealsWon += memberMetrics.dealsWon;
-  });
-
-  return totalMetrics;
-}
+// Note: an older per-member getDealMetrics/getDealMetricsForMember pair lived
+// here. Apps Script always used the later getDealMetrics (further down), so
+// they never ran; removed to avoid confusion.
 
 /**
  * Gets DPS metrics for a specific date
@@ -673,6 +714,7 @@ function updateDPSDatabase(metrics) {
  * Updates a Notion page
  */
 function updateNotionPage(pageId, properties) {
+  clearNotionQueryCache_(); // data changed, cached query results are stale
   return UrlFetchApp.fetch(`https://api.notion.com/v1/pages/${pageId}`, {
     method: 'patch',
     headers: {
@@ -890,12 +932,8 @@ function trackDPSHourly() {
       return 'Unnamed Deal';
     }
     // Track status changes
-    console.log('Deals response:', JSON.stringify(dealsResponse.slice(0, 1), null, 2));
-    
     dealsResponse.forEach(deal => {
-      console.log('Deal properties:', Object.keys(deal.properties));
       const status = deal.properties['deal status']?.status?.name;
-      console.log('Deal status:', status);
       const dealName = getDealTitle(deal);
       
       if (status) {
@@ -1464,6 +1502,7 @@ function logEmailActivity(outboundCount, inboundCount, member, tagLabel) {
       tagLabel,
       'No'
     ]);
+    invalidateSheetCache_('Email Activity Log');
     
   } catch (error) {
     console.error('Error logging email activity:', error);
@@ -1557,6 +1596,10 @@ function onOpen() {
       .addItem('📊 Today\'s DPS', 'getTodaysDPS')
       .addItem('📅 Get DPS by Date', 'getDPSByDate')
       .addItem('📈 View DPS Report', 'viewDPSReport'))
+    .addSeparator()
+    .addSubMenu(ui.createMenu('🧹 Maintenance')
+      .addItem('🧹 Remove Old Log Rows Now', 'pruneOldLogRows')
+      .addItem('⏰ Auto-Clean Logs Nightly', 'setupLogCleanup'))
     .addToUi();
 }
 
@@ -2418,9 +2461,11 @@ function showMessage(title, message, isError = false) {
 }
 
 /**
- * Force checks for new email activity and shows results immediately
+ * Force checks for new email activity and shows results immediately.
+ * (Was a second function named testEmailTracking, which Apps Script silently
+ * ignored in favour of the later one; renamed so it can actually be run.)
  */
-function testEmailTracking() {
+function testRecentEmailCapture() {
   try {
     console.log('Testing email activity tracking...');
     
@@ -2755,14 +2800,11 @@ function generateDailyEmailReport() {
     const today = new Date();
     const dateStr = today.toISOString().split('T')[0];
     
-    // Get activity from Email Activity Log
-    const activitySheet = ss.getSheetByName('Email Activity Log');
-    const activityData = activitySheet.getDataRange().getValues();
-    const headers = activityData[0];
-    const rows = activityData.slice(1);
+    // Today's rows from Email Activity Log (read once, date-safe)
+    const todayActivity = getLogRowsForDate_('Email Activity Log', dateStr);
     
-    // Filter today's activity
-    const todayActivity = rows.filter(row => row[0] === dateStr);
+    // Read the report once instead of once per team member
+    const existingRows = reportSheet.getDataRange().getValues();
     
     // Calculate metrics per team member
     Object.values(TEAM_CONFIG.MEMBERS).forEach(member => {
@@ -2773,9 +2815,8 @@ function generateDailyEmailReport() {
       const taggedEmails = memberActivity.filter(row => row[5] === 'deal-q3').length;
       
       // Check if we already have an entry for this member today
-      const existingRows = reportSheet.getDataRange().getValues();
       const existingRowIndex = existingRows.findIndex(row => 
-        row[0] === dateStr && row[1] === member.name
+        toDateKey_(row[0]) === dateStr && row[1] === member.name
       );
       
       const rowData = [
@@ -2794,8 +2835,10 @@ function generateDailyEmailReport() {
       } else {
         // Add new row
         reportSheet.appendRow(rowData);
+        existingRows.push(rowData);
       }
     });
+    invalidateSheetCache_('Daily Email Report');
     
     // Sort by date descending and team member
     const dataRange = reportSheet.getDataRange();
@@ -2870,20 +2913,12 @@ function getDealMetrics(dateStr) {
     }
   });
 
-  // Add email activity from Daily Email Report
-  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-  const reportSheet = ss.getSheetByName('Daily Email Report');
-  
-  if (reportSheet) {
-    const data = reportSheet.getDataRange().getValues();
-    const todayRows = data.slice(1).filter(row => row[0] === dateStr);
-    
-    todayRows.forEach(row => {
-      metrics.outboundEmails += row[2] || 0;  // Outbound count
-      metrics.inboundReplies += row[3] || 0;  // Inbound count
-      metrics.taggedEmails += row[5] || 0;    // Tagged emails
-    });
-  }
+  // Add email activity from Daily Email Report (read once per run, date-safe)
+  getLogRowsForDate_('Daily Email Report', dateStr).forEach(row => {
+    metrics.outboundEmails += row[2] || 0;  // Outbound count
+    metrics.inboundReplies += row[3] || 0;  // Inbound count
+    metrics.taggedEmails += row[5] || 0;    // Tagged emails
+  });
 
   return metrics;
 }
@@ -2957,13 +2992,11 @@ function generateDailyPerformanceReport() {
     const today = new Date();
     const dateStr = today.toISOString().split('T')[0];
     
-    // Get activity from Email Activity Log
-    const activitySheet = ss.getSheetByName('Email Activity Log');
-    const activityData = activitySheet.getDataRange().getValues();
-    const rows = activityData.slice(1);
+    // Today's rows from Email Activity Log (read once, date-safe)
+    const todayActivity = getLogRowsForDate_('Email Activity Log', dateStr);
     
-    // Filter today's activity
-    const todayActivity = rows.filter(row => row[0] === dateStr);
+    // Read the report once instead of once per team member
+    const existingRows = reportSheet.getDataRange().getValues();
     
     // Calculate metrics per team member
     Object.values(TEAM_CONFIG.MEMBERS).forEach(member => {
@@ -3017,15 +3050,15 @@ function generateDailyPerformanceReport() {
       ];
       
       // Update or append row
-      const existingRows = reportSheet.getDataRange().getValues();
       const existingRowIndex = existingRows.findIndex(row => 
-        row[0] === dateStr && row[1] === member.name
+        toDateKey_(row[0]) === dateStr && row[1] === member.name
       );
       
       if (existingRowIndex > 0) {
         reportSheet.getRange(existingRowIndex + 1, 1, 1, 12).setValues([rowData]);
       } else {
         reportSheet.appendRow(rowData);
+        existingRows.push(rowData);
       }
     });
     
