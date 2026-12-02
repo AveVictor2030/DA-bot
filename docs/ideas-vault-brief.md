@@ -2,6 +2,14 @@
 
 Give this file to any person, chat or bot that collects ideas for us.
 
+## Collect once
+
+The full rules live in Notion: **Ideas Vault · Pipeline → 📏 Collection rules**. If they differ from this file, the Notion page wins.
+
+- A post is collected **once**, in **🎞 Posts**, keyed by its shortcode (`instagram.com/reel/{shortcode}/`). That one time you save the link, the cover JPEG (`{shortcode}.jpg`), the caption, the handle, the posted date and the format. Check Posts first, and never collect a post that is already there.
+- Metrics change, so they are read again **with a date**. Each read adds a row to **📈 Metric snapshots**, and the latest read is also copied onto the post.
+- Ideas link to posts through **Example posts**. They never copy a post's numbers or cover.
+
 ## What we are building
 
 Dream Aspect is building a free vault of **proven content ideas** for Instagram: reels and posts. The vault lives at dreamaspect.co/ideas.
