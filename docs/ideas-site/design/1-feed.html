@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ideas feed</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#000}a:hover{color:#555}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #FFFFFF; color: #000000; font-family: 'Red Hat Display', Arial, sans-serif; overflow: hidden; display: flex; flex-direction: column">
+<div style="padding: 20px 16px 14px; display: flex; flex-direction: column; gap: 14px">
+<h1 style="margin: 0; font-family: Nohemi, 'Red Hat Display', Arial, sans-serif; font-weight: 500; font-size: 30px; line-height: 1.05; letter-spacing: -0.03em">Describe what you seek</h1>
+<div style="display: flex; align-items: center; border: 1px solid #D9D9D9; border-radius: 10px; background: #FAFAFA">
+<label for="ask" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Describe what you seek</label>
+<input id="ask" type="text" placeholder="teasing collab for Jewelry brand" style="flex: 1; min-width: 0; font-family: 'Red Hat Display', Arial, sans-serif; font-size: 16px; padding: 13px 12px; border: 0; background: transparent; color: #000000">
+<a href="Filters.dc.html" aria-label="Filters" style="width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; border-left: 1px solid #D9D9D9">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg>
+</a>
+</div>
+</div>
+<div style="padding: 0 16px 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px">
+<sc-for list="{{cards}}" as="c" hint-placeholder-count="6">
+<a href="Idea.dc.html" style="display: flex; flex-direction: column; gap: 8px; text-decoration: none; color: #000000">
+<div style="height: 210px; border-radius: 10px; background: {{c.bg}}; position: relative; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="#000"><path d="M8 5v14l11-7z"></path></svg>
+<span style="position: absolute; left: 8px; right: 8px; bottom: 8px; background: #FFFFFF; color: #000000; border-radius: 6px; padding: 5px 8px; font-size: 13px; font-weight: 600; line-height: 1.25">{{c.insight}}</span>
+</div>
+<span style="font-size: 15px; font-weight: 600; line-height: 1.25">{{c.title}}</span>
+</a>
+</sc-for>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {
+cards: [
+{ insight: '6× usual views', title: 'Guess the price on the street', bg: '#9DC9F5' },
+{ insight: '2.3K forwards', title: 'Hands-only unboxing', bg: '#D8E9FB' },
+{ insight: 'Worked for 8 brands', title: '"Don\'t buy this if…"', bg: '#ECECEC' },
+{ insight: 'Most shared this month', title: 'Ours next to the cheap copy', bg: '#D8E9FB' },
+{ insight: '4× the comments', title: 'Founder answers the meanest comment', bg: '#ECECEC' },
+{ insight: 'Works with a phone', title: 'One piece, three outfits', bg: '#9DC9F5' }
+]
+};
+}
+}
+</script>
+</body>
+</html>
