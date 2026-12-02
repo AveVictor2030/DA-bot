@@ -1,0 +1,14 @@
+{
+  "name": "vault-auditor",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  // Every day at 06:17 UTC.
+  "triggers": { "crons": ["17 6 * * *"] },
+  "workers_dev": true,
+  "vars": {
+    "STALE_DAYS": "30",
+    "MAX_WRITES": "40"
+  }
+  // Secrets (set with `npx wrangler secret put NAME`):
+  // NOTION_TOKEN, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, AUDIT_KEY
+}
