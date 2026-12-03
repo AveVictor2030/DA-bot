@@ -57,7 +57,7 @@ Use only these values. If none fits, use `Other` or leave the field empty.
 | Field | Values |
 |---|---|
 | post_type | Reel, Carousel, Photo, Story, Video post |
-| industry | Jewelry & watches, Bags & accessories, Home decor & art, Furniture, Fashion & apparel, Eyewear, Consumer tech, Wellness, Beauty, Food & beverage, Other |
+| industry | Jewelry & watches, Bags & accessories, Home decor & art, Furniture, Fashion & apparel, Eyewear, Consumer tech, Wellness, Beauty, Food & beverage, Real estate, Other |
 | topic | Product, Founder story, Education, Humor, Customer, Process / craft, Launch, Culture |
 | format | Talking head, Skit, UGC / testimonial, Tutorial / how-to, POV, Behind the scenes, Product demo, Trend / remix, Street interview, Before / after, Static / carousel |
 | hook | Question, Contrarian, Result-first, Pattern break, Problem call-out, Curiosity gap, Visual hook, Number / list |
