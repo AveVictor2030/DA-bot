@@ -1,0 +1,74 @@
+# Rubric v0. Best guesses, not validated. See docs/RUBRIC_V0.md.
+version: v0
+
+extract:
+  scene_threshold: 0.30
+  cut_merge_s: 0.4
+  hook_frame_times_s: [0.0, 0.5, 1.0, 1.5, 2.0, 2.5]
+  shot_frame_cap: 30
+  ending_offsets_s: [5.0, 2.5]
+  frame_long_edge_px: 768
+
+factors:
+  - Hook
+  - Pacing
+  - Clarity
+  - Authenticity
+  - Brand integration
+  - Payoff
+  - Call to action
+  - Share potential
+
+hook_types:
+  - question
+  - bold claim
+  - result first
+  - visual surprise
+  - in-the-middle-of-action
+  - direct address
+  - text-led
+  - slow intro (no hook)
+
+body_part_types:
+  - Demo
+  - Feature
+  - Benefit
+  - Proof
+  - Story
+  - Q&A
+  - Problem
+  - Offer
+  - Entertainment
+  - Filler
+
+ending_types:
+  - hard CTA
+  - soft CTA
+  - offer close
+  - payoff
+  - loop
+  - question to viewer
+  - abrupt
+
+ending_checks:
+  - Spoken ask
+  - On-screen ask
+  - Offer or reason to act now
+  - Next step is clear
+  - Proof or risk reversal close to the ask
+  - Caption repeats the ask
+
+benchmarks:
+  first_text_s: {strong: 1.0, ok: 2.0}
+  first_word_s: {strong: 1.0, ok: 2.0}
+  first_cut_s: {strong: 2.0, ok: 4.0}
+  cuts_per_10s_talking_head: {strong: [2, 5], ok: [1, 2], weak_below: 1}
+  cuts_per_10s_montage: {strong: [4, 8], ok: [2, 4], weak_below: 2}
+  longest_shot_s: {strong: 6.0, ok: 10.0}
+  duration_s: {strong: [7, 45], ok: [45, 90]}
+  engagement_rate: {strong: 0.05, ok: 0.02}
+
+drop_risk:
+  hook_window_s: 3.0
+  silence_gap_s: 2.5
+  long_form_after_s: 90.0
