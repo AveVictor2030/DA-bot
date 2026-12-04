@@ -266,7 +266,7 @@ metrics. This is the dataset for tuning the rubric.
 - A synthetic fixture video is generated in a pytest fixture with ffmpeg (`testsrc`/`color`
   segments with hard cuts at known times, a `sine` audio track, `drawtext` overlay), so cut
   detection can be asserted against known timestamps (±0.2 s).
-- Golden test: a fixed Report JSON renders to HTML that contains 4 slides, the right number of
+- Golden test: a fixed Report JSON renders to HTML that contains 6 slides, the right number of
   frames and pins, "—" for nulls, and no external `src=` other than fonts.
 - A Playwright smoke test (optional in CI) opens the rendered report at 1280 px and 400 px and
   asserts `document.documentElement.scrollWidth <= innerWidth`.
