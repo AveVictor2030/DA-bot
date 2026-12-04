@@ -159,6 +159,24 @@ class ApifyInstagram:
             raise FetchError("We could not download this video. Upload the file instead.") from exc
         return ApifyClient(token)
 
+    def _dataset_id(self, run: Any) -> str | None:
+        if run is None:
+            return None
+        if isinstance(run, dict):
+            return run.get("defaultDatasetId") or run.get("default_dataset_id")
+        return getattr(run, "default_dataset_id", None) or getattr(run, "defaultDatasetId", None)
+
+    def _run_status(self, run: Any) -> str | None:
+        if run is None:
+            return None
+        if isinstance(run, dict):
+            value = run.get("status")
+        else:
+            value = getattr(run, "status", None)
+        if value is None:
+            return None
+        return str(getattr(value, "value", value)).upper()
+
     def _run_actor(self, actor_id: str, run_input: dict[str, Any]) -> list[dict[str, Any]]:
         client = self._apify()
         try:
@@ -173,11 +191,22 @@ class ApifyInstagram:
                     "Downloading this video timed out. Upload the file instead."
                 ) from exc
             raise FetchError("We could not download this video. Upload the file instead.") from exc
-        if not run or not run.get("defaultDatasetId"):
+        dataset_id = self._dataset_id(run)
+        status = self._run_status(run)
+        if status and status not in {"SUCCEEDED", "READY"} and not dataset_id:
             raise FetchError("We could not download this video. Upload the file instead.")
-        dataset_id = run["defaultDatasetId"]
-        items = list(client.dataset(dataset_id).iterate_items())
-        return [item for item in items if isinstance(item, dict)]
+        if not dataset_id:
+            raise FetchError("We could not download this video. Upload the file instead.")
+        raw_items = list(client.dataset(dataset_id).iterate_items())
+        items: list[dict[str, Any]] = []
+        for item in raw_items:
+            if isinstance(item, dict):
+                items.append(item)
+            elif hasattr(item, "model_dump"):
+                dumped = item.model_dump(by_alias=True)
+                if isinstance(dumped, dict):
+                    items.append(dumped)
+        return items
 
     def fetch(self, url: str) -> FetchedPost:
         canonical = normalize_instagram_url(url)

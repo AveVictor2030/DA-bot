@@ -418,6 +418,87 @@ def normalize(
         raise AnalysisError(f"model output does not fit the report: {exc}") from exc
 
 
+def _grammar_too_large(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return "compiled grammar is too large" in text or "schema is too complex" in text
+
+
+def _content_text(response: Any) -> str:
+    parts: list[str] = []
+    for block in getattr(response, "content", []) or []:
+        text = getattr(block, "text", None)
+        if text:
+            parts.append(text)
+    return "\n".join(parts).strip()
+
+
+def _parse_json_object(text: str) -> dict[str, Any]:
+    raw = text.strip()
+    if raw.startswith("```"):
+        lines = raw.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        raw = "\n".join(lines).strip()
+    start = raw.find("{")
+    end = raw.rfind("}")
+    if start < 0 or end <= start:
+        raise AnalysisError("the model returned no JSON object")
+    try:
+        data = json.loads(raw[start : end + 1])
+    except json.JSONDecodeError as exc:
+        raise AnalysisError("the model returned invalid JSON") from exc
+    if not isinstance(data, dict):
+        raise AnalysisError("the model returned JSON that was not an object")
+    return data
+
+
+def _analyze_via_json(
+    client: ClaudeClient,
+    model: str,
+    frames: list[Frame],
+    measured: Measured,
+    transcript: Transcript,
+    post: FetchedPost,
+    rubric: dict[str, Any],
+    proposals: list[RiskProposal],
+) -> Judged:
+    """Fallback when structured-output grammar compilation rejects the schema."""
+    create = getattr(client.messages, "create", None)
+    if create is None:
+        raise AnalysisError("structured outputs unavailable and JSON fallback is not supported")
+    schema = AnalysisOutput.model_json_schema()
+    content = list(user_content(frames, measured, transcript, post, proposals))
+    content.append(
+        {
+            "type": "text",
+            "text": (
+                "Return one JSON object only (no markdown) that matches this schema:\n"
+                + json.dumps(schema, indent=2)
+            ),
+        }
+    )
+    try:
+        response = create(
+            model=model,
+            max_tokens=MAX_TOKENS,
+            system=system_prompt(rubric),
+            messages=[{"role": "user", "content": content}],
+        )
+    except Exception as exc:
+        raise AnalysisError(f"analysis request failed: {exc}") from exc
+    if getattr(response, "stop_reason", None) == "refusal":
+        raise AnalysisError("the model refused to analyze this video")
+    if getattr(response, "stop_reason", None) == "max_tokens":
+        raise AnalysisError(f"the analysis hit the {MAX_TOKENS}-token limit before finishing")
+    try:
+        parsed = AnalysisOutput.model_validate(_parse_json_object(_content_text(response)))
+    except ValidationError as exc:
+        raise AnalysisError("model output did not match the schema (truncated or refused)") from exc
+    return normalize(parsed, frames, measured, proposals, rubric)
+
+
 def analyze(
     client: ClaudeClient,
     model: str,
@@ -443,6 +524,12 @@ def analyze(
         )
     except ValidationError as exc:
         raise AnalysisError("model output did not match the schema (truncated or refused)") from exc
+    except Exception as exc:
+        if _grammar_too_large(exc):
+            return _analyze_via_json(
+                client, model, frames, measured, transcript, post, rubric, proposals
+            )
+        raise AnalysisError(f"analysis request failed: {exc}") from exc
     if response.stop_reason == "refusal":
         raise AnalysisError("the model refused to analyze this video")
     if response.stop_reason == "max_tokens":
