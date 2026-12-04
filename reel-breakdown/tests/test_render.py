@@ -35,6 +35,7 @@ def test_render_golden_html(extracted, rubric, tmp_path):
         "https://fonts.googleapis.com",
         "https://fonts.googleapis.com/",
         "https://cdn.prod.website-files.com/",
+        "https://www.dreamaspect.co/",
     )
     assert all(ref.startswith(allowed) for ref in refs)
 
@@ -48,4 +49,31 @@ def test_render_from_report_json_only(extracted, rubric, tmp_path):
     html = render_html(loaded, frame_map, Settings(_env_file=None))
     assert "predicted drop-risk zones" in html.lower()
     assert "Dream Aspect" in html
-    assert "window.location.href" in html
+    assert 'id="cta"' in html
+    assert "window.location.href" not in html
+    assert 'target="_blank"' in html
+    assert 'rel="noopener"' in html
+
+
+def test_tied_top_score_and_edge_pins(extracted, rubric):
+    report = build_report(rubric, extracted)
+    scores = report.verdict.scores
+    tied = [
+        score.model_copy(update={"score": 9 if i < 2 else score.score})
+        for i, score in enumerate(scores)
+    ]
+    pins = [
+        report.key_frame.pins[0].model_copy(update={"x_pct": 0.0, "y_pct": 100.0}),
+        *report.key_frame.pins[1:],
+    ]
+    report = report.model_copy(
+        update={
+            "verdict": report.verdict.model_copy(update={"scores": tied}),
+            "key_frame": report.key_frame.model_copy(update={"pins": pins}),
+        }
+    )
+    html = render_html(report, _frame_map(extracted), Settings(_env_file=None))
+    assert html.count('<i class="top"') == 1
+    assert "left:4.0%" in html and "top:96.0%" in html
+    assert "white-space:nowrap" in html
+    assert 'href="https://www.dreamaspect.co/"' in html

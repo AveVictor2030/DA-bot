@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Reel Breakdown · Dream Aspect</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+@font-face{font-family:Nohemi;src:url("https://cdn.prod.website-files.com/68555b58d40990d30c2c4e53/6855a001be1706631b79e1a7_Nohemi-Medium.woff2") format("woff2");font-weight:500;font-style:normal;font-display:swap}
+:root{--bg:#fff;--ink:#000;--off:#fafafa;--line:#d9d9d9;--blue:#9dc9f5;--mut:#555}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Display",Arial,sans-serif;letter-spacing:-.01em}
+main{max-width:560px;margin:0 auto;padding:48px 20px 80px}
+.brand{font:500 14px/1 Nohemi,"Red Hat Display",Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;margin:0 0 28px}
+h1{font:500 clamp(2rem,6vw,2.75rem)/1.05 Nohemi,"Red Hat Display",Arial,sans-serif;letter-spacing:-.03em;margin:0 0 14px}
+.lead{color:var(--mut);margin:0 0 28px;max-width:36em}
+label{display:block;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:0 0 8px}
+input{width:100%;min-height:48px;padding:12px 14px;border:1px solid var(--ink);border-radius:4px;font:400 16px "Red Hat Display",Arial,sans-serif;background:var(--bg);color:var(--ink);margin:0 0 18px}
+button{min-height:48px;padding:0 22px;border:1px solid var(--ink);border-radius:4px;background:var(--ink);color:var(--bg);font:600 15px "Red Hat Display",Arial,sans-serif;cursor:pointer;width:100%}
+button:disabled{opacity:.4;cursor:default}
+.note{margin:18px 0 0;font-size:14px;color:var(--mut)}
+.err{margin:14px 0 0;color:#000;background:var(--off);border:1px solid var(--line);padding:12px 14px;border-radius:4px;display:none}
+.err.on{display:block}
+</style>
+</head>
+<body>
+<main>
+  <p class="brand">Dream Aspect</p>
+  <h1>Reel Breakdown</h1>
+  <p class="lead">Paste an Instagram reel URL and your email. We break down why it works in six slides — and save the link to your inspiration list either way.</p>
+  <form id="f" novalidate>
+    <label for="url">Instagram URL</label>
+    <input id="url" name="url" type="url" required placeholder="https://www.instagram.com/reel/…" autocomplete="url">
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" required placeholder="you@company.com" autocomplete="email">
+    <button type="submit" id="go">Break it down</button>
+    <p class="note">We use your email to send the report and for Dream Aspect follow-up. Every link you drop is kept on your inspiration list, even if analysis fails.</p>
+    <p class="err" id="err" role="alert"></p>
+  </form>
+</main>
+<script>
+const form=document.getElementById('f');
+const err=document.getElementById('err');
+const go=document.getElementById('go');
+form.addEventListener('submit',async e=>{
+  e.preventDefault();
+  err.classList.remove('on');
+  go.disabled=true;
+  try{
+    const res=await fetch('/api/jobs',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({url:form.url.value.trim(),email:form.email.value.trim()})
+    });
+    const data=await res.json().catch(()=>({}));
+    if(res.status===202&&data.job_id){
+      location.href='/s/'+encodeURIComponent(data.job_id);
+      return;
+    }
+    err.textContent=data.detail||data.error||('Could not start the job ('+res.status+').');
+    if(Array.isArray(data.detail)){
+      err.textContent=data.detail.map(d=>d.msg||JSON.stringify(d)).join(' ');
+    }
+    err.classList.add('on');
+  }catch(x){
+    err.textContent='Network error. Try again.';
+    err.classList.add('on');
+  }finally{
+    go.disabled=false;
+  }
+});
+</script>
+</body>
+</html>

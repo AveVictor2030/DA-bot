@@ -94,6 +94,7 @@ def run(
     speech_model=None,
     progress: ProgressCallback | None = None,
     fake_analysis_path: Path | None = None,
+    stem: str = "report",
 ) -> RunResult:
     settings = settings or Settings()
     source = source or LocalFile()
@@ -164,7 +165,7 @@ def run(
         report = _make_report(fetched, extracted, measured, judged, rubric, transcript)
         _emit(progress, "rendering", 0.0)
         json_path, html_path = write_report_bundle(
-            report, _frame_map(extracted.frames), out_dir, settings
+            report, _frame_map(extracted.frames), out_dir, settings, stem=stem
         )
         _emit(progress, "rendering", 1.0)
     return RunResult(report=report, json_path=json_path, html_path=html_path)
