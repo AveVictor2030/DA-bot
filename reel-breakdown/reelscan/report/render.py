@@ -120,9 +120,15 @@ def _validate_frame_map(report: Report, frame_map: dict[str, str]) -> None:
         raise RenderError(f"missing frame data for: {', '.join(missing)}")
 
 
+def _clamp_pin(value: float) -> float:
+    return max(4.0, min(96.0, value))
+
+
 def _context(report: Report, settings: Settings, frame_map: dict[str, str]) -> dict[str, Any]:
     _validate_frame_map(report, frame_map)
-    score_top = max(score.score for score in report.verdict.scores)
+    scores = report.verdict.scores
+    top = max(score.score for score in scores)
+    score_top_index = next(i for i, score in enumerate(scores) if score.score == top)
     colors = _part_colors(report.body.parts)
     parts_total = sum(part.end_s - part.start_s for part in report.body.parts) or 1.0
     bars = [
@@ -134,13 +140,18 @@ def _context(report: Report, settings: Settings, frame_map: dict[str, str]) -> d
         }
         for part_type in report.body.type_share
     ]
+    display_pins = [
+        pin.model_copy(update={"x_pct": _clamp_pin(pin.x_pct), "y_pct": _clamp_pin(pin.y_pct)})
+        for pin in report.key_frame.pins
+    ]
     return {
         "settings": settings,
         "report": report,
         "frame_map": frame_map,
         "font_url": FONT_URL,
         "slide_total": 6,
-        "score_top": score_top,
+        "score_top_index": score_top_index,
+        "display_pins": display_pins,
         "part_colors": colors,
         "body_share": bars,
         "body_part_widths": [
