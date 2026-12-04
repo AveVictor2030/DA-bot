@@ -11,7 +11,7 @@ from reelscan.pipeline.extract import (
     probe,
     shots,
 )
-from tests.conftest import FIXTURE_CUTS_S, FIXTURE_DURATION_S
+from tests.fixture_video import FIXTURE_CUTS_S, FIXTURE_DURATION_S
 
 
 def _image_size(path):

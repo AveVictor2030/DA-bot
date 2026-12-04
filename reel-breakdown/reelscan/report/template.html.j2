@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Reel breakdown{% if r.post.account %} · {{ r.post.account }}{% endif %}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+@font-face{font-family:"Nohemi";font-weight:500;font-display:swap;src:url("https://cdn.prod.website-files.com/68555b58d40990d30c2c4e53/6855a001be1706631b79e1a7_Nohemi-Medium.woff2") format("woff2")}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0a0a);--ink:light-dark(#000,#fff);--mut:light-dark(#555,#a3a3a3);--soft:light-dark(#949494,#7a7a7a);--line:light-dark(#d9d9d9,#2a2a2a);--off:light-dark(#fafafa,#141414);--blue:#9dc9f5;--blt:light-dark(#d8e9fb,#16283b);--deep:light-dark(#1f5f9e,#9dc9f5)}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Display",Arial,sans-serif;letter-spacing:-.01em;margin:0;overflow-x:clip}
+h1,h2,h3{font-family:"Nohemi","Red Hat Display",Arial,sans-serif;font-weight:500;letter-spacing:-.03em;line-height:1.05;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.lab{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--soft)}
+header{padding-block:28px 14px;border-bottom:1px solid var(--line)}
+header h1{font-size:clamp(30px,4.4vw,48px);overflow-wrap:anywhere}
+.meta{color:var(--mut);margin:6px 0 0;overflow-wrap:anywhere}
+.note{margin:14px 0 0;padding:10px 14px;background:var(--blt);border-radius:6px;font-size:14px}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px}
+nav button{font:600 14px "Red Hat Display",Arial,sans-serif;padding:10px 14px;min-height:44px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink);cursor:pointer}
+nav button span{color:var(--soft);margin-right:6px}
+nav button em{font-style:normal}
+nav button[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+nav button[aria-current=true] span{color:var(--blue)}
+.deck{display:flex;align-items:flex-start;transition:height .25s;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;outline:none}
+.deck::-webkit-scrollbar{display:none}
+.slide{flex:0 0 100%;scroll-snap-align:start;padding-block:26px 30px}
+.sl{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:clamp(20px,4vw,56px);align-items:start}
+.frame{position:relative;border-radius:10px;overflow:hidden;background:var(--off);border:1px solid var(--line)}
+.frame img{display:block;width:100%;height:auto}
+.strip .frame img,.seg .frame img{height:100%;object-fit:cover}
+.ts{position:absolute;left:10px;top:10px;background:#000;color:#fff;font:700 12px "Red Hat Display",Arial,sans-serif;padding:3px 8px;border-radius:3px;font-variant-numeric:tabular-nums}
+.ph{display:grid;place-items:center;text-align:center;color:var(--mut);font-size:13px;padding:12px;aspect-ratio:9/16;background:var(--blt)}
+.pin{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:var(--blue);color:#000;font:700 14px "Red Hat Display",Arial,sans-serif;display:grid;place-items:center;border:2px solid #000;cursor:pointer;padding:0}
+.pin.on{background:#000;color:#fff;border-color:#fff}
+.kick{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;margin-bottom:6px}
+.kick b{font-size:12px;color:var(--soft);font-variant-numeric:tabular-nums}
+.slide h2{font-size:clamp(28px,3.4vw,40px);margin-bottom:10px;overflow-wrap:anywhere}
+.lead{color:var(--mut);margin:0 0 20px;max-width:60ch}
+.tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:2px 7px;border-radius:3px;border:1px solid var(--line);color:var(--soft);vertical-align:middle}
+.tag.real{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(6.5em,1fr));gap:0;overflow:hidden;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-bottom:22px}
+.stat{padding:12px 12px 12px 14px;border-left:1px solid var(--line);margin-left:-1px}
+.stat:first-child{padding-left:0}
+.stat strong{display:block;font:500 30px/1.1 "Nohemi","Red Hat Display",Arial,sans-serif;letter-spacing:-.03em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.stat small{font-size:13px;color:var(--mut)}
+.bars{display:grid;gap:9px;margin-bottom:22px}
+.bar{display:grid;grid-template-columns:9.5em minmax(0,1fr) 2.4em;gap:12px;align-items:center;font-size:14px}
+.trk{height:10px;background:var(--off);border:1px solid var(--line);border-radius:2px;overflow:hidden}
+.trk i{display:block;height:100%;background:var(--blue)}
+.trk i.top{background:var(--ink)}
+.bar b{text-align:right;font-variant-numeric:tabular-nums}
+.why{font-size:13px;color:var(--mut);grid-column:1/-1;margin:-6px 0 0}
+ol.notes{list-style:none;margin:0;padding:0;display:grid;gap:0}
+ol.notes li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;padding:12px 8px;border-top:1px solid var(--line);border-radius:4px;cursor:pointer}
+ol.notes li.on{background:var(--blt)}
+ol.notes .n{width:26px;height:26px;border-radius:50%;background:var(--blue);color:#000;font-weight:700;font-size:13px;display:grid;place-items:center;border:1.5px solid #000}
+ol.notes h3{font-size:18px;margin-bottom:2px}
+ol.notes p{margin:0;font-size:15px;color:var(--mut)}
+.strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-bottom:18px}
+.strip .frame{aspect-ratio:9/16;border-radius:6px}
+.strip p{font-size:13px;color:var(--mut);margin:6px 0 0;line-height:1.35}
+.strip.s3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.read{margin:0 0 18px;max-width:68ch}
+.tl{position:relative;height:54px;border:1px solid var(--line);border-radius:4px;background:var(--off);margin:6px 0 4px;overflow:hidden}
+.tl b{position:absolute;top:0;bottom:0;background:var(--blt);border-left:1px dashed var(--deep);border-right:1px dashed var(--deep)}
+.tl i{position:absolute;top:8px;bottom:8px;width:2px;margin-left:-1px;background:var(--ink);opacity:.75}
+.tl i.int{background:var(--deep);width:4px;margin-left:-2px;opacity:1}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--soft);font-variant-numeric:tabular-nums}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--mut);margin-top:8px}
+.key span::before{content:"";display:inline-block;width:12px;height:var(--h,3px);margin-right:6px;vertical-align:middle;background:var(--k);border:1px solid var(--line)}
+.next{display:grid;gap:0}
+.next>div{display:grid;grid-template-columns:2.2em minmax(0,1fr);gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.next b{font:500 26px/1 "Nohemi","Red Hat Display",Arial,sans-serif;color:var(--deep)}
+.next h3{font-size:19px;margin-bottom:3px}
+.next p{margin:0;color:var(--mut);font-size:15px}
+.ctrl{position:sticky;bottom:0;z-index:2;background:var(--bg);display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--line);padding-block:12px calc(12px + env(safe-area-inset-bottom,0px))}
+.ctrl .nav{display:flex;align-items:center;gap:10px}
+.ctrl button,.ctrl a{white-space:nowrap;font:600 15px "Red Hat Display",Arial,sans-serif;min-height:44px;padding:0 16px;border-radius:4px;border:1px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+.ctrl a{background:#000;color:#fff;border-color:#000}
+@media(prefers-color-scheme:dark){.ctrl a{border-color:#fff}}
+.ctrl button:disabled{opacity:.3;cursor:default}
+.wm{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mix{display:flex;height:14px;border-radius:3px;overflow:hidden;border:1px solid var(--line);margin:4px 0 8px}
+.mix i{display:block;height:100%;border-right:1px solid #000}
+.mix i:last-child{border-right:0}
+.seg{display:grid;grid-template-columns:64px 5.6em minmax(0,1fr) minmax(0,1fr);gap:8px 16px;padding:12px 0;border-top:1px solid var(--line);align-items:start}
+.seg .frame{aspect-ratio:9/16;border-radius:5px}
+.seg .ph{font-size:10px;padding:2px}
+.seg time{font-weight:700;font-variant-numeric:tabular-nums;font-size:14px}
+.seg h3{font-size:18px;margin:6px 0 3px}
+.seg p{margin:0;font-size:15px;color:var(--mut)}
+.seg .lab{display:block;margin-bottom:2px}
+.chip{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:99px;background:var(--c);color:var(--f);border:1px solid #000}
+.rows{display:grid;margin-bottom:18px}
+.row{display:grid;grid-template-columns:9.5em minmax(0,1fr) auto;gap:6px 14px;padding:11px 0;border-top:1px solid var(--line);font-size:15px;align-items:baseline}
+.row b{font-weight:600}
+.row span{color:var(--mut);grid-column:2;grid-row:1}
+.row em{grid-column:3;grid-row:1;font-style:normal;font-size:12px;font-weight:700;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--soft);white-space:nowrap}
+.row em.y{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.empty{color:var(--mut);font-size:15px;margin:0 0 18px}
+@media(max-width:820px){.sl{grid-template-columns:minmax(0,1fr)}.sl>.frame{max-width:420px}.strip{grid-template-columns:repeat(3,minmax(0,1fr))}.seg{grid-template-columns:48px minmax(0,1fr)}.seg .frame{grid-row:1/span 3}.seg time{grid-column:2}.seg>div:not(.frame){grid-column:2}.row{grid-template-columns:minmax(0,1fr) auto}.row em{grid-column:2}.row span{grid-column:1/-1;grid-row:2}}
+@media(max-width:600px){nav button{padding:8px 10px;font-size:13px}nav button em{display:none}.long{display:none}.bar{grid-template-columns:7.5em minmax(0,1fr) 2.2em}.ctrl button,.ctrl a{padding:0 12px}}
+</style>
+</head>
+<body>
+{% macro frame(id, badge, alt) %}
+<div class="frame">{% if id in images %}<img alt="{{ alt }}" src="{{ images[id] }}">{% else %}<div class="ph">Frame not available</div>{% endif %}{% if badge %}<span class="ts">{{ badge }}</span>{% endif %}</div>
+{% endmacro %}
+<header><div class="wrap">
+  <div class="lab">Reel breakdown{% if r.post.account %} · {{ r.post.account }}{% endif %}</div>
+  <h1>{{ r.post.account or "Video breakdown" }}</h1>
+  <p class="meta">{{ r.post.duration_s | clock }} long{% if r.post.caption %} · {{ r.post.caption | truncate(160) }}{% endif %}</p>
+  {% if r.post.analyzed_s < r.post.duration_s %}
+  <p class="note">Analyzed the first {{ r.post.analyzed_s | clock }} of {{ r.post.duration_s | clock }}. Everything after that is not covered.</p>
+  {% endif %}
+  <nav id="tabs" aria-label="Slides"></nav>
+</div></header>
+
+<main class="wrap">
+<div class="deck" id="deck" tabindex="0" aria-label="Breakdown slides">
+
+<section class="slide" data-name="Verdict">
+  <div class="sl">
+    {{ frame(r.hook.frames[0].image, "COVER", "First frame of the video") }}
+    <div>
+      <div class="kick"><b>01</b><span class="lab">Verdict</span><span class="tag">our read</span><span class="tag">{{ "ad" if r.verdict.is_ad else "organic" }}</span></div>
+      <h2>{{ r.verdict.headline }}</h2>
+      <p class="lead">Scores for {{ r.verdict.scores | length }} factors, each 1 to 10, with the strongest highlighted. Public numbers are measured; everything else is our read.</p>
+      <div class="stats">
+        <div class="stat"><strong>{{ r.metrics.views | count }}</strong><small>Views</small></div>
+        <div class="stat"><strong>{{ r.metrics.engagement_rate | pct }}</strong><small>Engagement rate</small></div>
+        <div class="stat"><strong>{{ r.metrics.vs_median_pct | signed_pct }}</strong><small>vs account median</small></div>
+      </div>
+      <div class="bars">
+        {% for s in r.verdict.scores %}
+        <div class="bar"><span>{{ s.factor }}</span><div class="trk"><i class="{{ 'top' if s.score == top_score }}" style="width:{{ s.score * 10 }}%"></i></div><b>{{ s.score }}</b><p class="why">{{ s.why }}</p></div>
+        {% endfor %}
+      </div>
+      <div class="lab" style="margin-bottom:4px">Likely drivers</div>
+      <div class="next">
+        {% for d in r.verdict.drivers %}
+        <div><b>{{ loop.index }}</b><div><p>{{ d }}</p></div></div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" data-name="Hook">
+  <div>
+    <div class="kick"><b>02</b><span class="lab">Hook, 0 to 3 s</span><span class="tag">our read</span></div>
+    <h2>The first three seconds, every half second</h2>
+    <p class="lead">These frames decide whether people keep scrolling. Each note says what is on screen at that moment.</p>
+    <div class="strip">
+      {% for f in r.hook.frames %}
+      <div>{{ frame(f.image, f.t | num ~ " s", "Frame at " ~ (f.t | num) ~ " s") }}<p>{{ f.note }}</p></div>
+      {% endfor %}
+    </div>
+    <div class="stats">
+      <div class="stat"><strong>{{ r.hook.face_s | secs }}</strong><small>Face on screen</small></div>
+      <div class="stat"><strong>{{ r.hook.first_word_s | secs }}</strong><small>First spoken word</small></div>
+      <div class="stat"><strong>{{ r.hook.first_text_s | secs }}</strong><small>First text overlay</small></div>
+      <div class="stat"><strong>{{ r.hook.first_cut_s | secs }}</strong><small>First cut</small></div>
+    </div>
+    <div class="lab" style="margin-bottom:4px">Hook type: {{ r.hook.type }}</div>
+    <p class="read">{{ r.hook.read }}</p>
+  </div>
+</section>
+
+<section class="slide" data-name="Body">
+  <div>
+    <div class="kick"><b>03</b><span class="lab">Body: what keeps a viewer</span><span class="tag">our read</span></div>
+    <h2>What happens after the hook, part by part</h2>
+    <p class="read">{{ r.body.read }}</p>
+    <div class="lab">Share of runtime by type</div>
+    <div class="mix">
+      {% for t, share in r.body.type_share.items() %}
+      <i style="width:{{ '%.2f' | format(share * 100) }}%;background:{{ colors[t][0] }}" title="{{ t }}"></i>
+      {% endfor %}
+    </div>
+    <div class="key">
+      {% for t, share in r.body.type_share.items() %}
+      <span style="--k:{{ colors[t][0] }};--h:10px">{{ t }} {{ '%.0f' | format(share * 100) }}%</span>
+      {% endfor %}
+    </div>
+    <div style="margin-top:14px">
+      {% for p in r.body.parts %}
+      <div class="seg">
+        {{ frame(p.image, "", "Frame from " ~ (p.start_s | clock) ~ " to " ~ (p.end_s | clock)) }}
+        <time>{{ p.start_s | clock }}–{{ p.end_s | clock }}</time>
+        <div><span class="chip" style="--c:{{ colors[p.type][0] }};--f:{{ colors[p.type][1] }}">{{ p.type }}</span><h3>{{ p.what }}</h3></div>
+        <div><span class="lab">Why you keep watching</span><p>{{ p.keeps }}</p></div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="slide" data-name="Pacing">
+  <div>
+    <div class="kick"><b>04</b><span class="lab">Pacing</span><span class="tag real">measured</span><span class="tag">predicted drop risk</span></div>
+    <h2>Every cut and text card, with the moments most likely to lose viewers</h2>
+    <p class="lead">Black ticks are cuts. Blue blocks are text cards and other pattern interrupts. Shaded bands are predicted drop-risk zones: a prediction from the rubric, not retention data.</p>
+    <div class="tl">
+      {% for z in r.pacing.risk_zones %}<b style="left:{{ left(z.start_s) }}%;width:{{ width(z.start_s, z.end_s) }}%"></b>{% endfor %}
+      {% for c in r.pacing.cuts_s %}<i style="left:{{ left(c) }}%"></i>{% endfor %}
+      {% for c in r.pacing.text_cards_s %}<i class="int" style="left:{{ left(c) }}%"></i>{% endfor %}
+    </div>
+    <div class="axis">{% for t in axis %}<span>{{ t | clock }}</span>{% endfor %}</div>
+    <div class="key"><span style="--k:var(--ink)">Cut</span><span style="--k:var(--deep);--h:6px">Text card or interrupt</span><span style="--k:var(--blt);--h:10px">Predicted drop risk</span></div>
+    <div class="stats" style="margin-top:18px">
+      <div class="stat"><strong>{{ r.pacing.cuts_s | length }}</strong><small>Cuts</small></div>
+      <div class="stat"><strong>{{ r.pacing.cuts_per_10s | num }}</strong><small>Cuts per 10 s</small></div>
+      <div class="stat"><strong>{{ r.pacing.longest_shot_s | secs }}</strong><small>Longest shot</small></div>
+      <div class="stat"><strong>{{ r.pacing.text_cards_s | length }}</strong><small>Text cards</small></div>
+    </div>
+    <div class="lab" style="margin-bottom:4px">Predicted drop-risk zones</div>
+    {% if r.pacing.risk_zones %}
+    <div class="rows">
+      {% for z in r.pacing.risk_zones %}
+      <div class="row"><b>{{ z.start_s | clock }}–{{ z.end_s | clock }}</b><span>{{ z.why }}</span></div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="empty">None flagged.</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="slide" data-name="Ending">
+  <div class="sl">
+    <div>
+      <div class="strip s3">
+        {% for f in r.ending.frames %}
+        <div>{{ frame(f.image, f.t | clock, "Frame at " ~ (f.t | clock)) }}<p>{{ f.note }}</p></div>
+        {% endfor %}
+      </div>
+      <div class="stats">
+        <div class="stat"><strong>{{ r.ending.type }}</strong><small>Ending type</small></div>
+        <div class="stat"><strong>{{ r.ending.cta_start_s | secs }}</strong><small>CTA starts</small></div>
+      </div>
+    </div>
+    <div>
+      <div class="kick"><b>05</b><span class="lab">Ending and call to action</span><span class="tag">our read</span></div>
+      <h2>How it ends, and what it asks the viewer to do</h2>
+      <p class="lead">The last seconds, checked for the things that turn a viewer into a buyer or a follower.</p>
+      <div class="rows">
+        {% for c in r.ending.checks %}
+        <div class="row"><b>{{ c.name }}</b><em class="{{ 'y' if c.present }}">{{ "Present" if c.present else "Missing" }}</em><span>{{ c.evidence }}</span></div>
+        {% endfor %}
+      </div>
+      <p class="read">{{ r.ending.read }}</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide" data-name="Key frame">
+  <div class="sl">
+    <div class="frame" id="kf">{% if r.key_frame.image in images %}<img alt="Key frame at {{ r.key_frame.t | clock }}" src="{{ images[r.key_frame.image] }}">{% else %}<div class="ph">Frame not available</div>{% endif %}<span class="ts">{{ r.key_frame.t | clock }}</span>
+      {% for p in r.key_frame.pins %}<button class="pin" data-p="{{ loop.index0 }}" style="left:{{ p.x_pct }}%;top:{{ p.y_pct }}%" aria-label="{{ p.title }}">{{ loop.index }}</button>{% endfor %}
+    </div>
+    <div>
+      <div class="kick"><b>06</b><span class="lab">Key frame and next tests</span><span class="tag">our read</span></div>
+      <h2>What is working in one frame</h2>
+      <p class="lead">Tap a pin or a note.</p>
+      <ol class="notes" id="notes">
+        {% for p in r.key_frame.pins %}
+        <li data-p="{{ loop.index0 }}"><span class="n">{{ loop.index }}</span><div><h3>{{ p.title }}</h3><p>{{ p.note }}</p></div></li>
+        {% endfor %}
+      </ol>
+      <div class="lab" style="margin:26px 0 4px">Three changes to test on the next post</div>
+      <div class="next">
+        {% for t in r.tests %}
+        <div><b>{{ loop.index }}</b><div><h3>{{ t.title }}</h3><p>{{ t.why }}</p></div></div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</section>
+
+</div>
+<div class="ctrl">
+  <div class="nav"><button id="prev" aria-label="Previous slide">←<span class="long">&nbsp;Previous</span></button><span class="wm"><span class="long">Dream Aspect · </span><span id="cnt">01 / 06</span></span><button id="nextb" aria-label="Next slide"><span class="long">Next&nbsp;</span>→</button></div>
+  <a href="{{ cta_url }}" target="_blank" rel="noopener">{{ cta_text }}</a>
+</div>
+</main>
+
+<script>
+{
+const deck=document.getElementById('deck'),slides=[...deck.children],tabs=document.getElementById('tabs');
+const pad=n=>String(n).padStart(2,'0');
+slides.forEach((s,i)=>{const b=document.createElement('button');b.dataset.i=i;b.innerHTML=`<span>${pad(i+1)}</span>`;const em=document.createElement('em');em.textContent=s.dataset.name;b.append(em);tabs.append(b)});
+let cur=0;
+const go=i=>{i=Math.max(0,Math.min(slides.length-1,i));deck.scrollTo({left:slides[i].offsetLeft-deck.offsetLeft,behavior:'smooth'});mark(i)};
+const mark=i=>{if(!(i>=0))return;cur=i;deck.style.height=slides[i].offsetHeight+'px';[...tabs.children].forEach((b,j)=>j===i?b.setAttribute('aria-current','true'):b.removeAttribute('aria-current'));document.getElementById('cnt').textContent=`${pad(i+1)} / ${pad(slides.length)}`;document.getElementById('prev').disabled=i===0;document.getElementById('nextb').disabled=i===slides.length-1};
+tabs.onclick=e=>{const b=e.target.closest('button');if(b)go(+b.dataset.i)};
+document.getElementById('prev').onclick=()=>go(cur-1);
+document.getElementById('nextb').onclick=()=>go(cur+1);
+document.addEventListener('keydown',e=>{if(e.target.closest('input,textarea'))return;if(e.key==='ArrowRight'){e.preventDefault();go(cur+1)}if(e.key==='ArrowLeft'){e.preventDefault();go(cur-1)}});
+let raf,rz=0;
+deck.addEventListener('scroll',()=>{if(Date.now()-rz<300)return;cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{const x=deck.scrollLeft;let b=0;slides.forEach((s,j)=>{if(Math.abs(s.offsetLeft-deck.offsetLeft-x)<Math.abs(slides[b].offsetLeft-deck.offsetLeft-x))b=j});if(b!==cur)mark(b)})});
+mark(0);let lw=deck.clientWidth;new ResizeObserver(()=>{if(deck.clientWidth===lw)return;lw=deck.clientWidth;rz=Date.now();const k=cur;deck.scrollTo({left:slides[k].offsetLeft-deck.offsetLeft,behavior:'instant'});mark(k)}).observe(deck);
+const kf=document.getElementById('kf'),notes=document.getElementById('notes');
+const sel=i=>{kf.querySelectorAll('.pin').forEach(b=>b.classList.toggle('on',+b.dataset.p===i));notes.querySelectorAll('li').forEach(l=>l.classList.toggle('on',+l.dataset.p===i))};
+kf.onclick=e=>{const b=e.target.closest('.pin');if(b)sel(+b.dataset.p)};
+notes.onclick=e=>{const l=e.target.closest('li');if(l)sel(+l.dataset.p)};
+sel(0);
+}
+</script>
+</body>
+</html>

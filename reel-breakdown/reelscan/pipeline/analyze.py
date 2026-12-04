@@ -6,12 +6,13 @@ structured outputs do not enforce them; code clamps and validates in `normalize`
 
 import base64
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from string import Template
 from typing import Any, Protocol
 
 import yaml
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from reelscan.config import RUBRIC_DIR, Settings
 from reelscan.models import (
@@ -37,6 +38,10 @@ from reelscan.pipeline.extract import Frame
 from reelscan.pipeline.features import type_share
 
 MAX_TOKENS = 16000
+MAX_DRIVERS = 3
+MAX_PARTS = 7
+MAX_PINS = 6
+MAX_TESTS = 3
 
 
 class AnalysisError(Exception):
@@ -143,7 +148,14 @@ class Judged(BaseModel):
     pacing: Pacing
     ending: Ending
     key_frame: KeyFrame
-    tests: list[NextTest]
+    tests: list[NextTest] = Field(min_length=3, max_length=3)
+
+
+@dataclass(frozen=True)
+class Analysis:
+    judged: Judged
+    input_tokens: int | None
+    output_tokens: int | None
 
 
 class MessagesAPI(Protocol):
@@ -295,6 +307,24 @@ def _parts(out: OutBody, frames: list[Frame], end: float, types: list[str]) -> l
                 image=image,
             )
         )
+    return _merge_down(parts, MAX_PARTS)
+
+
+def _merge_down(parts: list[BodyPart], limit: int) -> list[BodyPart]:
+    """Fold the shortest part into its shorter neighbour until `limit` remain.
+
+    The merged part keeps the labels of the longer of the two, since it covers most of the span.
+    """
+    parts = list(parts)
+    length = lambda p: p.end_s - p.start_s  # noqa: E731
+    while len(parts) > limit:
+        i = min(range(len(parts)), key=lambda j: length(parts[j]))
+        neighbours = [j for j in (i - 1, i + 1) if 0 <= j < len(parts)]
+        j = min(neighbours, key=lambda k: length(parts[k]))
+        a, b = sorted((i, j))
+        keep = parts[a] if length(parts[a]) >= length(parts[b]) else parts[b]
+        merged = keep.model_copy(update={"start_s": parts[a].start_s, "end_s": parts[b].end_s})
+        parts[a : b + 1] = [merged]
     return parts
 
 
@@ -341,7 +371,10 @@ def normalize(
     try:
         return Judged(
             verdict=Verdict(
-                headline=out.headline, drivers=out.drivers, scores=scores, is_ad=out.is_ad
+                headline=out.headline,
+                drivers=out.drivers[:MAX_DRIVERS],
+                scores=scores,
+                is_ad=out.is_ad,
             ),
             hook=Hook(
                 type=_one_of(out.hook.type, rubric["hook_types"], "hook type"),
@@ -386,10 +419,10 @@ def normalize(
                         title=p.title,
                         note=p.note,
                     )
-                    for p in out.key_frame.pins
+                    for p in out.key_frame.pins[:MAX_PINS]
                 ],
             ),
-            tests=[NextTest(title=t.title, why=t.why) for t in out.tests],
+            tests=[NextTest(title=t.title, why=t.why) for t in out.tests[:MAX_TESTS]],
         )
     except ValidationError as exc:
         raise AnalysisError(f"model output does not fit the report: {exc}") from exc
@@ -404,7 +437,7 @@ def analyze(
     post: FetchedPost,
     rubric: dict[str, Any],
     proposals: list[RiskProposal],
-) -> Judged:
+) -> Analysis:
     try:
         response = client.messages.parse(
             model=model,
@@ -427,4 +460,9 @@ def analyze(
     parsed = response.parsed_output
     if parsed is None:
         raise AnalysisError("the model returned no structured output")
-    return normalize(parsed, frames, measured, proposals, rubric)
+    usage = getattr(response, "usage", None)
+    return Analysis(
+        judged=normalize(parsed, frames, measured, proposals, rubric),
+        input_tokens=getattr(usage, "input_tokens", None),
+        output_tokens=getattr(usage, "output_tokens", None),
+    )

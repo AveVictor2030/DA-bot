@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
   "anthropic>=2.17",
   "faster-whisper>=1.2",
+  "jinja2>=3.1",
   "numpy>=1.26",
   "pydantic>=2.7",
   "pydantic-settings>=2.3",
@@ -22,8 +23,14 @@ dev = [
   "ruff>=0.6",
 ]
 
+[project.scripts]
+reelscan = "reelscan.cli:main"
+
 [tool.setuptools.packages.find]
 include = ["reelscan*"]
+
+[tool.setuptools.package-data]
+"reelscan.report" = ["*.j2"]
 
 [tool.ruff]
 line-length = 100

@@ -30,7 +30,11 @@ class FakeMessages:
         self.calls.append(kwargs)
         if self.error is not None:
             raise self.error
-        return SimpleNamespace(stop_reason=self.stop_reason, parsed_output=self.output)
+        return SimpleNamespace(
+            stop_reason=self.stop_reason,
+            parsed_output=self.output,
+            usage=SimpleNamespace(input_tokens=1234, output_tokens=567),
+        )
 
 
 class FakeClaude:
@@ -125,7 +129,7 @@ def output_dict(rubric):
 def run(rubric, extracted, measured, proposals, data=None, **fake):
     output = AnalysisOutput.model_validate(data or output_dict(rubric))
     client = FakeClaude(output=output, **fake)
-    judged = analyze(
+    result = analyze(
         client,
         Settings(_env_file=None).analysis_model,
         extracted.frames,
@@ -135,7 +139,8 @@ def run(rubric, extracted, measured, proposals, data=None, **fake):
         rubric,
         proposals,
     )
-    return judged, client.messages.calls[0]
+    assert (result.input_tokens, result.output_tokens) == (1234, 567)
+    return result.judged, client.messages.calls[0]
 
 
 def test_analyze_returns_a_valid_judged_block(rubric, extracted, measured, proposals):
@@ -285,3 +290,48 @@ def test_risk_zones_must_come_from_proposals(rubric, extracted, measured, propos
     data["pacing"]["risk_zones"].append({"start_s": 5.0, "end_s": 6.0, "why": "invented"})
     judged, _ = run(rubric, extracted, measured, proposals, data)
     assert [(z.start_s, z.end_s) for z in judged.pacing.risk_zones] == [(0.0, 3.0)]
+
+
+def test_one_too_many_is_trimmed_not_failed(rubric, extracted, measured, proposals):
+    data = output_dict(rubric)
+    data["drivers"].append("A fourth driver")
+    data["tests"].append({"title": "Test 3", "why": "w"})
+    data["key_frame"]["pins"] += [
+        {"x_pct": 50, "y_pct": 50, "title": f"Extra {i}", "note": "n"} for i in range(3)
+    ]
+    bounds = [3.0, 4.0, 4.5, 5.0, 6.0, 7.0, 8.0, 10.0, 12.0]
+    types = ["Demo", "Proof", "Story", "Demo", "Proof", "Story", "Offer", "Demo"]
+    data["body"]["parts"] = [
+        {"start_s": a, "end_s": b, "type": t, "what": "w", "keeps": "k", "image": "shot_2"}
+        for a, b, t in zip(bounds[:-1], bounds[1:], types, strict=True)
+    ]
+    judged, _ = run(rubric, extracted, measured, proposals, data)
+    assert judged.verdict.drivers == data["drivers"][:3]
+    assert [t.title for t in judged.tests] == ["Test 0", "Test 1", "Test 2"]
+    assert [p.title for p in judged.key_frame.pins] == [
+        "Pin 0",
+        "Pin 1",
+        "Pin 2",
+        "Pin 3",
+        "Extra 0",
+        "Extra 1",
+    ]
+    parts = judged.body.parts
+    assert len(parts) == 7
+    assert (parts[0].start_s, parts[-1].end_s) == (3.0, 12.0)
+    assert all(a.end_s == b.start_s for a, b in zip(parts, parts[1:], strict=False))
+    # the 0.5 s Proof part at 4.0–4.5 folds into its shorter neighbour, the 0.5 s Story part;
+    # with equal lengths the earlier part's labels win
+    assert (parts[1].start_s, parts[1].end_s, parts[1].type) == (4.0, 5.0, "Proof")
+
+
+def test_too_few_still_fails(rubric, extracted, measured, proposals):
+    for mutate in (
+        lambda d: d["drivers"].pop(),
+        lambda d: d["tests"].pop(),
+        lambda d: d["body"]["parts"].pop(),
+    ):
+        data = output_dict(rubric)
+        mutate(data)
+        with pytest.raises(AnalysisError, match="does not fit"):
+            run(rubric, extracted, measured, proposals, data)

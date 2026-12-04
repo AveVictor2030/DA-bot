@@ -1,0 +1,261 @@
+{
+  "rubric_version": "v0",
+  "post": {
+    "url": "tests/fixture.mp4",
+    "account": null,
+    "posted_at": null,
+    "caption": null,
+    "duration_s": 12.0,
+    "analyzed_s": 12.0
+  },
+  "metrics": {
+    "views": null,
+    "likes": null,
+    "comments": null,
+    "engagement_rate": null,
+    "account_median_views": null,
+    "vs_median_pct": null
+  },
+  "verdict": {
+    "headline": "Hard color cuts keep it moving, but nothing tells the viewer why to stay",
+    "drivers": [
+      "Likely the 2 s red open with no motion or voice (Hook, 0.0 s)",
+      "Likely the static white shot from 6.0 to 9.0 s (Pacing, 6.0 s)",
+      "Likely the abrupt stop with no ask (Call to action, 12.0 s)"
+    ],
+    "scores": [
+      {
+        "factor": "Hook",
+        "score": 3,
+        "why": "A flat red frame for 2 s; the first change comes at 2.0 s."
+      },
+      {
+        "factor": "Pacing",
+        "score": 5,
+        "why": "A cut every 2.5 s on average, but the white shot holds for 3 s with nothing moving."
+      },
+      {
+        "factor": "Clarity",
+        "score": 4,
+        "why": "No captions or text; there is nothing to follow with the sound off."
+      },
+      {
+        "factor": "Authenticity",
+        "score": 1,
+        "why": "No people, voice or real location."
+      },
+      {
+        "factor": "Brand integration",
+        "score": 1,
+        "why": "No product, logo or brand anywhere."
+      },
+      {
+        "factor": "Payoff",
+        "score": 2,
+        "why": "Nothing is promised, so nothing is paid off."
+      },
+      {
+        "factor": "Call to action",
+        "score": 1,
+        "why": "No ask, spoken or on screen."
+      },
+      {
+        "factor": "Share potential",
+        "score": 1,
+        "why": "No moment worth sending to someone."
+      }
+    ],
+    "is_ad": false
+  },
+  "hook": {
+    "type": "slow intro (no hook)",
+    "read": "The video opens on a solid red frame that does not change for two seconds. There is no face, no text and no voice, only a tone. The first change is a hard cut to a test pattern at 2.0 s, which is late for a cold viewer.",
+    "frames": [
+      {
+        "t": 0.0,
+        "note": "Solid red frame, nothing else on screen.",
+        "image": "hook_0"
+      },
+      {
+        "t": 0.5,
+        "note": "Same red frame; nothing has changed.",
+        "image": "hook_1"
+      },
+      {
+        "t": 1.0,
+        "note": "Still red. A viewer has no reason to stop yet.",
+        "image": "hook_2"
+      },
+      {
+        "t": 1.5,
+        "note": "Still red, 1.5 s with no motion.",
+        "image": "hook_3"
+      },
+      {
+        "t": 2.0,
+        "note": "Hard cut to a color-bar test pattern.",
+        "image": "hook_4"
+      },
+      {
+        "t": 2.5,
+        "note": "The test pattern holds; a counter ticks.",
+        "image": "hook_5"
+      }
+    ],
+    "face_s": null,
+    "first_word_s": null,
+    "first_text_s": null,
+    "first_cut_s": 2.0
+  },
+  "body": {
+    "read": "The body is three equal parts: a color change, a static white hold and a moving pattern. Each part is a new picture, but none sets up the next one, so the only thing pulling a viewer forward is the cut itself.",
+    "parts": [
+      {
+        "start_s": 3.0,
+        "end_s": 6.0,
+        "type": "Feature",
+        "what": "The test pattern gives way to a solid blue frame at 3.5 s",
+        "keeps": "A hard color change at 3.5 s resets attention for a moment",
+        "image": "shot_2"
+      },
+      {
+        "start_s": 6.0,
+        "end_s": 9.0,
+        "type": "Filler",
+        "what": "A plain white frame holds for 3 s over the tone",
+        "keeps": "nothing new; drop risk",
+        "image": "shot_3"
+      },
+      {
+        "start_s": 9.0,
+        "end_s": 12.0,
+        "type": "Entertainment",
+        "what": "A moving test pattern with a gradient and a running counter",
+        "keeps": "Motion comes back after the static white stretch",
+        "image": "shot_4"
+      }
+    ],
+    "type_share": {
+      "Feature": 0.334,
+      "Filler": 0.333,
+      "Entertainment": 0.333
+    }
+  },
+  "pacing": {
+    "cuts_s": [
+      2.0,
+      3.5,
+      6.0,
+      9.0
+    ],
+    "cuts_per_10s": 3.33,
+    "longest_shot_s": 3.0,
+    "text_cards_s": [],
+    "risk_zones": [
+      {
+        "start_s": 0.0,
+        "end_s": 3.0,
+        "why": "No speech and no text for the first 3 s; only a red frame."
+      }
+    ]
+  },
+  "ending": {
+    "type": "abrupt",
+    "cta_start_s": null,
+    "read": "Not an ad. The video stops on the moving pattern without a final beat, so it neither lands nor invites a comment, follow or rewatch.",
+    "frames": [
+      {
+        "t": 7.0,
+        "note": "Plain white frame, 5 s before the end.",
+        "image": "end_0"
+      },
+      {
+        "t": 9.5,
+        "note": "Moving test pattern after the cut at 9.0 s.",
+        "image": "end_1"
+      },
+      {
+        "t": 11.967,
+        "note": "Final frame: the same pattern, no end card.",
+        "image": "end_2"
+      }
+    ],
+    "checks": [
+      {
+        "name": "Spoken ask",
+        "present": false,
+        "evidence": "No spoken words; the audio is a steady tone."
+      },
+      {
+        "name": "On-screen ask",
+        "present": false,
+        "evidence": "No text on screen in the last 5 s."
+      },
+      {
+        "name": "Offer or reason to act now",
+        "present": false,
+        "evidence": "No offer, date or reason to act."
+      },
+      {
+        "name": "Next step is clear",
+        "present": false,
+        "evidence": "Nothing says what to do next."
+      },
+      {
+        "name": "Proof or risk reversal close to the ask",
+        "present": false,
+        "evidence": "No proof or guarantee anywhere in the video."
+      },
+      {
+        "name": "Caption repeats the ask",
+        "present": false,
+        "evidence": "There is no caption."
+      }
+    ]
+  },
+  "key_frame": {
+    "t": 2.75,
+    "image": "shot_1",
+    "pins": [
+      {
+        "x_pct": 30.0,
+        "y_pct": 20.0,
+        "title": "Color bars",
+        "note": "Seven bright bars fill the top: the only strong color contrast in the video."
+      },
+      {
+        "x_pct": 81,
+        "y_pct": 52,
+        "title": "Frame counter",
+        "note": "A ticking number is the one thing that moves, which gives the eye a target."
+      },
+      {
+        "x_pct": 50.0,
+        "y_pct": 85.0,
+        "title": "Gradient strip",
+        "note": "A gray ramp along the bottom adds detail but carries no message."
+      },
+      {
+        "x_pct": 85.0,
+        "y_pct": 35.0,
+        "title": "No text or brand",
+        "note": "Nothing says who made this or why; a caption here would carry the hook."
+      }
+    ]
+  },
+  "tests": [
+    {
+      "title": "Open on motion, not a flat frame",
+      "why": "Hook scored 3; the first 2 s show no change at all."
+    },
+    {
+      "title": "Add a text line by 1 s",
+      "why": "Clarity scored 4; there is nothing to read with the sound off."
+    },
+    {
+      "title": "End on one clear ask",
+      "why": "Call to action scored 1; the video stops without telling the viewer anything."
+    }
+  ],
+  "transcript": []
+}
