@@ -295,6 +295,28 @@ def _parts(out: OutBody, frames: list[Frame], end: float, types: list[str]) -> l
                 image=image,
             )
         )
+    while len(parts) > 7:
+        spans = [part.end_s - part.start_s for part in parts]
+        idx = spans.index(min(spans))
+        left = max(0, idx - 1)
+        right = min(len(parts) - 1, idx + 1)
+        pick = (
+            right
+            if idx == 0
+            else left
+            if idx == len(parts) - 1
+            else (left if spans[left] <= spans[right] else right)
+        )
+        a, b = sorted((idx, pick))
+        merged = BodyPart(
+            start_s=parts[a].start_s,
+            end_s=parts[b].end_s,
+            type=parts[a].type,
+            what=parts[a].what,
+            keeps=parts[a].keeps,
+            image=parts[a].image,
+        )
+        parts[a : b + 1] = [merged]
     return parts
 
 
@@ -338,11 +360,12 @@ def normalize(
     if key is None:
         raise AnalysisError(f"key frame {out.key_frame.image!r} is not one of the frames")
     parts = _parts(out.body, frames, end, rubric["body_part_types"])
+    drivers = out.drivers[:3]
+    tests = out.tests[:3]
+    pins = out.key_frame.pins[:6]
     try:
         return Judged(
-            verdict=Verdict(
-                headline=out.headline, drivers=out.drivers, scores=scores, is_ad=out.is_ad
-            ),
+            verdict=Verdict(headline=out.headline, drivers=drivers, scores=scores, is_ad=out.is_ad),
             hook=Hook(
                 type=_one_of(out.hook.type, rubric["hook_types"], "hook type"),
                 read=out.hook.read,
@@ -386,10 +409,10 @@ def normalize(
                         title=p.title,
                         note=p.note,
                     )
-                    for p in out.key_frame.pins
+                    for p in pins
                 ],
             ),
-            tests=[NextTest(title=t.title, why=t.why) for t in out.tests],
+            tests=[NextTest(title=t.title, why=t.why) for t in tests],
         )
     except ValidationError as exc:
         raise AnalysisError(f"model output does not fit the report: {exc}") from exc
