@@ -36,11 +36,6 @@ def _image_size(path):
     return stream["width"], stream["height"]
 
 
-@pytest.fixture(scope="module")
-def extracted(fixture_video, rubric, tmp_path_factory):
-    return extract(fixture_video, rubric, tmp_path_factory.mktemp("frames"), max_duration_s=180)
-
-
 def test_probe_reads_fixture(fixture_video):
     info = probe(fixture_video)
     assert info.duration_s == pytest.approx(FIXTURE_DURATION_S, abs=0.1)

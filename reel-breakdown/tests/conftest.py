@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from reelscan.config import load_rubric
+from reelscan.pipeline.extract import extract
 
 SEGMENTS = [
     ("color=c=red", 2.0),
@@ -61,3 +62,8 @@ def fixture_video(tmp_path_factory) -> Path:
     ]
     subprocess.run(args, check=True)
     return out
+
+
+@pytest.fixture(scope="session")
+def extracted(fixture_video, rubric, tmp_path_factory):
+    return extract(fixture_video, rubric, tmp_path_factory.mktemp("frames"), max_duration_s=180)

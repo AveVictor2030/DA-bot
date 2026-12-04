@@ -24,6 +24,25 @@ class TranscriptSegment(BaseModel):
     text: str
 
 
+class TranscriptWord(BaseModel):
+    start_s: float
+    end_s: float
+    text: str
+
+
+class Transcript(BaseModel):
+    segments: list[TranscriptSegment] = Field(default_factory=list)
+    words: list[TranscriptWord] = Field(default_factory=list)
+
+
+class RiskProposal(BaseModel):
+    """A drop-risk zone flagged by a code rule (RUBRIC_V0). The model explains or drops it."""
+
+    start_s: float
+    end_s: float
+    rule: str
+
+
 class Measured(BaseModel):
     """Deterministic numbers from features.py. The model copies these; it never re-estimates."""
 
