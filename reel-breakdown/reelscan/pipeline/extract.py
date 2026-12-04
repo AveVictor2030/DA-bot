@@ -48,7 +48,7 @@ class Extracted:
     frames: list[Frame]
 
 
-def _run(args: list[str]) -> subprocess.CompletedProcess[str]:
+def run_tool(args: list[str]) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(args, capture_output=True, text=True, check=True)
     except FileNotFoundError as exc:
@@ -67,7 +67,7 @@ def _rate(text: str) -> float:
 
 
 def probe(path: Path) -> VideoInfo:
-    out = _run(
+    out = run_tool(
         [
             "ffprobe",
             "-v",
@@ -107,7 +107,7 @@ def merge_cuts(cuts: list[float], min_gap_s: float) -> list[float]:
 
 
 def detect_cuts(path: Path, threshold: float, merge_s: float, until_s: float) -> list[float]:
-    out = _run(
+    out = run_tool(
         [
             "ffmpeg",
             "-hide_banner",
@@ -166,7 +166,7 @@ def _scale(long_edge: int) -> str:
 
 
 def grab_frame(path: Path, t: float, out: Path, long_edge: int) -> Path:
-    _run(
+    run_tool(
         [
             "ffmpeg",
             "-hide_banner",
@@ -194,7 +194,7 @@ def grab_frame(path: Path, t: float, out: Path, long_edge: int) -> Path:
 def grab_last_frame(path: Path, until_s: float, out: Path, long_edge: int) -> Path:
     """Decode the last second before until_s and keep the final image it produces."""
     start = max(0.0, until_s - 1.0)
-    _run(
+    run_tool(
         [
             "ffmpeg",
             "-hide_banner",
