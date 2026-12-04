@@ -48,6 +48,14 @@ class Inspo:
     status: str
 
 
+class RateLimitExceeded(Exception):
+    """Too many jobs for this email or IP in the last 24 hours."""
+
+
+class JobNotFound(Exception):
+    """Referenced job id does not exist."""
+
+
 def _job_from_row(row: sqlite3.Row) -> Job:
     return Job(
         id=row["id"],
@@ -81,10 +89,6 @@ def _inspo_from_row(row: sqlite3.Row) -> Inspo:
     )
 
 
-class RateLimitExceeded(Exception):
-    """Too many jobs for this email or IP in the last 24 hours."""
-
-
 class JobStore:
     def __init__(self, conn: sqlite3.Connection):
         self._conn = conn
@@ -92,39 +96,103 @@ class JobStore:
 
     def ensure_lead(self, email: str) -> str:
         with self._lock:
+            return self._ensure_lead_locked(email)
+
+    def _ensure_lead_locked(self, email: str) -> str:
+        row = self._conn.execute(
+            "SELECT list_token FROM leads WHERE email = ?", (email,)
+        ).fetchone()
+        if row:
+            return row["list_token"]
+        token = secrets.token_urlsafe(16)
+        self._conn.execute(
+            "INSERT INTO leads (email, list_token, created_at) VALUES (?, ?, ?)",
+            (email, token, _now()),
+        )
+        return token
+
+    def _count_recent_locked(self, *, email: str | None = None, ip: str | None = None) -> int:
+        since = (datetime.now(UTC) - RATE_WINDOW).replace(microsecond=0).isoformat()
+        if email is not None:
             row = self._conn.execute(
-                "SELECT list_token FROM leads WHERE email = ?", (email,)
+                "SELECT COUNT(*) AS n FROM jobs WHERE email = ? AND created_at >= ?",
+                (email, since),
             ).fetchone()
-            if row:
-                return row["list_token"]
-            token = secrets.token_urlsafe(16)
-            self._conn.execute(
-                "INSERT INTO leads (email, list_token, created_at) VALUES (?, ?, ?)",
-                (email, token, _now()),
-            )
-            self._conn.commit()
-            return token
+        else:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM jobs WHERE ip = ? AND created_at >= ?",
+                (ip, since),
+            ).fetchone()
+        return int(row["n"])
 
     def count_recent(self, *, email: str | None = None, ip: str | None = None) -> int:
-        since = (datetime.now(UTC) - RATE_WINDOW).replace(microsecond=0).isoformat()
         with self._lock:
-            if email is not None:
-                row = self._conn.execute(
-                    "SELECT COUNT(*) AS n FROM jobs WHERE email = ? AND created_at >= ?",
-                    (email, since),
-                ).fetchone()
-            else:
-                row = self._conn.execute(
-                    "SELECT COUNT(*) AS n FROM jobs WHERE ip = ? AND created_at >= ?",
-                    (ip, since),
-                ).fetchone()
-            return int(row["n"])
+            return self._count_recent_locked(email=email, ip=ip)
+
+    def _check_rate_limit_locked(self, email: str, ip: str | None) -> None:
+        if self._count_recent_locked(email=email) >= RATE_LIMIT:
+            raise RateLimitExceeded("rate limit: 3 jobs per email per 24 hours")
+        if ip and self._count_recent_locked(ip=ip) >= RATE_LIMIT:
+            raise RateLimitExceeded("rate limit: 3 jobs per IP per 24 hours")
 
     def check_rate_limit(self, email: str, ip: str | None) -> None:
-        if self.count_recent(email=email) >= RATE_LIMIT:
-            raise RateLimitExceeded("rate limit: 3 jobs per email per 24 hours")
-        if ip and self.count_recent(ip=ip) >= RATE_LIMIT:
-            raise RateLimitExceeded("rate limit: 3 jobs per IP per 24 hours")
+        with self._lock:
+            self._check_rate_limit_locked(email, ip)
+
+    def _new_ids(self) -> tuple[str, str]:
+        job_id = secrets.token_urlsafe(16)
+        report_id = secrets.token_urlsafe(16)
+        while report_id == job_id:
+            report_id = secrets.token_urlsafe(16)
+        return job_id, report_id
+
+    def _insert_job_locked(
+        self,
+        *,
+        email: str,
+        url: str,
+        source_kind: str,
+        source_path: str | None,
+        ip: str | None,
+        update_inspo_url: str,
+    ) -> str:
+        job_id, report_id = self._new_ids()
+        now = _now()
+        self._conn.execute(
+            """
+            INSERT INTO jobs (
+              id, report_id, email, url, source_kind, source_path,
+              status, stage, progress, error, ip, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, 'queued', NULL, 0, NULL, ?, ?, ?)
+            """,
+            (job_id, report_id, email, url, source_kind, source_path, ip, now, now),
+        )
+        existing = self._conn.execute(
+            "SELECT id FROM inspo WHERE email = ? AND url = ?",
+            (email, update_inspo_url),
+        ).fetchone()
+        if existing:
+            self._conn.execute(
+                """
+                UPDATE inspo
+                SET submitted_at = ?, job_id = ?, report_id = NULL, status = 'queued',
+                    account = NULL, caption = NULL, cover_path = NULL
+                WHERE id = ?
+                """,
+                (now, job_id, int(existing["id"])),
+            )
+        else:
+            self._conn.execute(
+                """
+                INSERT INTO inspo (
+                  email, url, submitted_at, account, caption, cover_path,
+                  job_id, report_id, status
+                ) VALUES (?, ?, ?, NULL, NULL, NULL, ?, NULL, 'queued')
+                """,
+                (email, update_inspo_url, now, job_id),
+            )
+        self._conn.commit()
+        return job_id
 
     def create_job(
         self,
@@ -134,49 +202,48 @@ class JobStore:
         source_kind: str,
         source_path: str | None,
         ip: str | None,
+        skip_rate_limit: bool = False,
     ) -> Job:
-        self.ensure_lead(email)
-        self.check_rate_limit(email, ip)
-        job_id = secrets.token_urlsafe(16)
-        report_id = secrets.token_urlsafe(16)
-        while report_id == job_id:
-            report_id = secrets.token_urlsafe(16)
-        now = _now()
         with self._lock:
-            self._conn.execute(
-                """
-                INSERT INTO jobs (
-                  id, report_id, email, url, source_kind, source_path,
-                  status, stage, progress, error, ip, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 'queued', NULL, 0, NULL, ?, ?, ?)
-                """,
-                (job_id, report_id, email, url, source_kind, source_path, ip, now, now),
+            self._ensure_lead_locked(email)
+            if not skip_rate_limit:
+                self._check_rate_limit_locked(email, ip)
+            job_id = self._insert_job_locked(
+                email=email,
+                url=url,
+                source_kind=source_kind,
+                source_path=source_path,
+                ip=ip,
+                update_inspo_url=url,
             )
-            existing = self._conn.execute(
-                "SELECT id FROM inspo WHERE email = ? AND url = ?",
-                (email, url),
+        job = self.get_job(job_id)
+        assert job is not None
+        return job
+
+    def create_retry_upload(
+        self,
+        *,
+        original_job_id: str,
+        source_path: str | None,
+        ip: str | None,
+    ) -> Job:
+        """Continue a failed URL job with an uploaded file; keeps original URL/inspo."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM jobs WHERE id = ?", (original_job_id,)
             ).fetchone()
-            if existing:
-                self._conn.execute(
-                    """
-                    UPDATE inspo
-                    SET submitted_at = ?, job_id = ?, report_id = NULL, status = 'queued',
-                        account = NULL, caption = NULL, cover_path = NULL
-                    WHERE id = ?
-                    """,
-                    (now, job_id, int(existing["id"])),
-                )
-            else:
-                self._conn.execute(
-                    """
-                    INSERT INTO inspo (
-                      email, url, submitted_at, account, caption, cover_path,
-                      job_id, report_id, status
-                    ) VALUES (?, ?, ?, NULL, NULL, NULL, ?, NULL, 'queued')
-                    """,
-                    (email, url, now, job_id),
-                )
-            self._conn.commit()
+            if row is None:
+                raise JobNotFound(original_job_id)
+            original = _job_from_row(row)
+            self._ensure_lead_locked(original.email)
+            job_id = self._insert_job_locked(
+                email=original.email,
+                url=original.url,
+                source_kind="upload",
+                source_path=source_path,
+                ip=ip,
+                update_inspo_url=original.url,
+            )
         job = self.get_job(job_id)
         assert job is not None
         return job
@@ -191,6 +258,14 @@ class JobStore:
             row = self._conn.execute(
                 "SELECT * FROM inspo WHERE job_id = ? ORDER BY id DESC LIMIT 1",
                 (job_id,),
+            ).fetchone()
+        return _inspo_from_row(row) if row else None
+
+    def get_inspo(self, email: str, url: str) -> Inspo | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM inspo WHERE email = ? AND url = ?",
+                (email, url),
             ).fetchone()
         return _inspo_from_row(row) if row else None
 

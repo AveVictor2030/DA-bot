@@ -264,3 +264,140 @@ def test_landing_and_status_pages(fake_json, tmp_path):
         status = client.get(f"/s/{job_id}")
         assert status.status_code == 200
         assert b"Breaking it down" in status.content
+        assert b"retry_of" in status.content
+        assert b'name="email"' not in status.content
+
+
+def test_upload_retry_of_keeps_original_inspo(fixture_video, fake_json, tmp_path):
+    settings = _settings(tmp_path)
+    app = create_app(
+        settings,
+        source=BoomSource(),
+        speech_model=EmptySpeech(),
+        fake_analysis_path=fake_json,
+        workers=1,
+    )
+    url = "https://www.instagram.com/reel/RetryKeepInspo1/"
+    with TestClient(app) as client:
+        first = client.post("/api/jobs", json={"url": url, "email": "retry@example.com"})
+        assert first.status_code == 202
+        original_id = first.json()["job_id"]
+        failed = _wait_status(client, original_id)
+        assert failed["status"] == "failed"
+        with fixture_video.open("rb") as fh:
+            retry = client.post(
+                "/api/jobs/upload",
+                data={"retry_of": original_id},
+                files={"file": ("clip.mp4", fh, "video/mp4")},
+            )
+        assert retry.status_code == 202
+        new_id = retry.json()["job_id"]
+        assert new_id != original_id
+        done = _wait_status(client, new_id)
+        assert done["status"] == "done"
+        store = app.state.store
+        job = store.get_job(new_id)
+        assert job is not None
+        assert job.url == url
+        assert job.email == "retry@example.com"
+        inspo = store.get_inspo("retry@example.com", url)
+        assert inspo is not None
+        assert inspo.job_id == new_id
+        assert inspo.status == "done"
+        assert inspo.report_id is not None
+        # Still only one inspo row for this email+url.
+        with store._lock:
+            n = store._conn.execute(
+                "SELECT COUNT(*) AS n FROM inspo WHERE email = ? AND url = ?",
+                ("retry@example.com", url),
+            ).fetchone()["n"]
+        assert int(n) == 1
+
+
+def test_upload_retry_skips_rate_limit(fixture_video, fake_json, tmp_path):
+    settings = _settings(tmp_path)
+    app = create_app(
+        settings,
+        source=BoomSource(),
+        speech_model=EmptySpeech(),
+        fake_analysis_path=fake_json,
+        workers=0,
+    )
+    email = "retry-rate@example.com"
+    with TestClient(app) as client:
+        ids = []
+        for i in range(3):
+            res = client.post(
+                "/api/jobs",
+                json={
+                    "url": f"https://www.instagram.com/reel/RetryRate{i}xxxx/",
+                    "email": email,
+                },
+            )
+            assert res.status_code == 202
+            ids.append(res.json()["job_id"])
+        blocked = client.post(
+            "/api/jobs",
+            json={"url": "https://www.instagram.com/reel/RetryRateBlocked/", "email": email},
+        )
+        assert blocked.status_code == 429
+        with fixture_video.open("rb") as fh:
+            retry = client.post(
+                "/api/jobs/upload",
+                data={"retry_of": ids[0]},
+                files={"file": ("clip.mp4", fh, "video/mp4")},
+            )
+        assert retry.status_code == 202
+
+
+def test_trust_proxy_off_ignores_forwarded_for(fake_json, tmp_path):
+    settings = Settings(_env_file=None, data_dir=tmp_path / "data", workers=0, trust_proxy=False)
+    app = create_app(
+        settings,
+        source=BoomSource(),
+        speech_model=EmptySpeech(),
+        fake_analysis_path=fake_json,
+        workers=0,
+    )
+    with TestClient(app) as client:
+        for i in range(3):
+            res = client.post(
+                "/api/jobs",
+                json={
+                    "url": f"https://www.instagram.com/reel/ProxyOff{i}aaaa/",
+                    "email": f"proxyoff{i}@example.com",
+                },
+                headers={"X-Forwarded-For": "203.0.113.9"},
+            )
+            assert res.status_code == 202
+        # Without TRUST_PROXY, all share the TestClient host, so the 4th IP bucket fills.
+        fourth = client.post(
+            "/api/jobs",
+            json={
+                "url": "https://www.instagram.com/reel/ProxyOff3aaaa/",
+                "email": "proxyoff3@example.com",
+            },
+            headers={"X-Forwarded-For": "203.0.113.9"},
+        )
+        assert fourth.status_code == 429
+
+
+def test_missing_source_user_facing_error(fake_json, tmp_path):
+    app = create_app(
+        _settings(tmp_path),
+        source=None,
+        speech_model=EmptySpeech(),
+        fake_analysis_path=fake_json,
+        workers=1,
+    )
+    with TestClient(app) as client:
+        res = client.post(
+            "/api/jobs",
+            json={
+                "url": "https://www.instagram.com/reel/NoSourceReel01/",
+                "email": "nosource@example.com",
+            },
+        )
+        final = _wait_status(client, res.json()["job_id"])
+        assert final["status"] == "failed"
+        assert final["error"] == "We could not download this video. Upload the file instead."

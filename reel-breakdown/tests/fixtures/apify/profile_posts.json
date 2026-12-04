@@ -1,0 +1,33 @@
+[
+  {
+    "productType": "clips",
+    "videoUrl": "https://cdn.example.test/a.mp4",
+    "videoViewCount": 1000,
+    "likesCount": 10,
+    "commentsCount": 1,
+    "ownerUsername": "demo_creator"
+  },
+  {
+    "productType": "clips",
+    "videoUrl": "https://cdn.example.test/b.mp4",
+    "videoViewCount": 2000,
+    "likesCount": 20,
+    "commentsCount": 2,
+    "ownerUsername": "demo_creator"
+  },
+  {
+    "productType": "feed",
+    "displayUrl": "https://cdn.example.test/c.jpg",
+    "likesCount": 5,
+    "commentsCount": 0,
+    "ownerUsername": "demo_creator"
+  },
+  {
+    "productType": "clips",
+    "videoUrl": "https://cdn.example.test/d.mp4",
+    "videoViewCount": 3000,
+    "likesCount": 30,
+    "commentsCount": 3,
+    "ownerUsername": "demo_creator"
+  }
+]
