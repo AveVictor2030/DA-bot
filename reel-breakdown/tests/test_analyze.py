@@ -189,6 +189,88 @@ def test_scores_and_pins_are_clamped(rubric, extracted, measured, proposals):
     assert (judged.key_frame.pins[0].x_pct, judged.key_frame.pins[0].y_pct) == (100, 0)
 
 
+def test_one_too_many_values_are_trimmed_or_merged(rubric, extracted, measured, proposals):
+    data = output_dict(rubric)
+    data["drivers"].append("Likely one more thing")
+    data["tests"].append({"title": "extra", "why": "extra"})
+    data["key_frame"]["pins"] += [
+        {"x_pct": 70, "y_pct": 70, "title": "Pin 4b", "note": "n"},
+        {"x_pct": 80, "y_pct": 80, "title": "Pin 5b", "note": "n"},
+        {"x_pct": 90, "y_pct": 90, "title": "Pin 6b", "note": "n"},
+    ]
+    data["body"]["parts"] = [
+        {
+            "start_s": 3.0,
+            "end_s": 4.0,
+            "type": "Demo",
+            "what": "w",
+            "keeps": "k",
+            "image": "shot_1",
+        },
+        {
+            "start_s": 4.0,
+            "end_s": 5.0,
+            "type": "Demo",
+            "what": "w",
+            "keeps": "k",
+            "image": "shot_1",
+        },
+        {
+            "start_s": 5.0,
+            "end_s": 6.0,
+            "type": "Demo",
+            "what": "w",
+            "keeps": "k",
+            "image": "shot_2",
+        },
+        {
+            "start_s": 6.0,
+            "end_s": 7.0,
+            "type": "Proof",
+            "what": "w",
+            "keeps": "k",
+            "image": "shot_2",
+        },
+        {
+            "start_s": 7.0,
+            "end_s": 8.0,
+            "type": "Demo",
+            "what": "w",
+            "keeps": "k",
+            "image": "shot_3",
+        },
+        {
+            "start_s": 8.0,
+            "end_s": 9.0,
+            "type": "Demo",
+            "what": "w",
+            "keeps": "k",
+            "image": "shot_3",
+        },
+        {
+            "start_s": 9.0,
+            "end_s": 10.0,
+            "type": "Demo",
+            "what": "w",
+            "keeps": "k",
+            "image": "shot_4",
+        },
+        {
+            "start_s": 10.0,
+            "end_s": 11.0,
+            "type": "Demo",
+            "what": "w",
+            "keeps": "k",
+            "image": "shot_4",
+        },
+    ]
+    judged, _ = run(rubric, extracted, measured, proposals, data)
+    assert len(judged.verdict.drivers) == 3
+    assert len(judged.tests) == 3
+    assert len(judged.key_frame.pins) == 6
+    assert len(judged.body.parts) == 7
+
+
 @pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens"])
 def test_refusal_and_max_tokens_fail_the_stage(rubric, extracted, measured, proposals, stop_reason):
     with pytest.raises(AnalysisError, match="refused|token limit"):
