@@ -3,7 +3,7 @@
 ## 1. What it is
 
 A visitor pastes an Instagram video URL and their email. A job analyzes the video. The visitor gets
-a web page: a 4-slide breakdown of why the video worked (or didn't), with real frames on the left
+a web page: a 6-slide breakdown of why the video worked (or didn't), with real frames on the left
 and notes on the right.
 
 Two uses, one pipeline:
@@ -29,24 +29,26 @@ editing a report after it is made.
 3. Done → redirect to `/r/<report_id>`, a self-contained HTML report. The same link is emailed.
 4. Failure → a plain message saying what failed and an "upload the video file instead" option.
 
-## 3. The report (4 slides)
+## 3. The report (6 slides)
 
-`reference/report-prototype.html` is the visual reference. Match its structure, components and
-styling. It has 5 slides; ship these 4:
+`reference/report-prototype.html` is the visual reference: same 6 slides, same components and
+styling. Its content is sample data; the layout is what to match.
 
 | # | Slide | Left | Right |
 |---|---|---|---|
-| 01 | **Verdict** | Cover frame | One-line finding as the headline. Stat row: views, engagement rate, vs account median. 7 score bars (highest in black, rest blue). Top 3 likely drivers. |
+| 01 | **Verdict** | Cover frame | One-line finding as the headline. Stat row: views, engagement rate, vs account median. 8 score bars (highest in black, rest blue). Top 3 likely drivers. |
 | 02 | **Hook (0–3 s)** | Strip of 6 frames at 0.0, 0.5, 1.0, 1.5, 2.0, 2.5 s, each with a timestamp badge and a one-line note | Stat row: face on screen, first spoken word, first text overlay, first cut (seconds). Hook type and one-paragraph read. |
-| 03 | **Pacing** | — (full width) | Timeline 0 → duration: thin black ticks = cuts, thicker blue = text cards/pattern interrupts, shaded bands = predicted drop-risk zones. Stats: cuts, cuts per 10 s, longest shot, text cards. Beat map (hook → setup → middle → payoff → CTA) with timestamps. |
-| 04 | **Key frame + next tests** | The key frame with 4–6 numbered pins at x/y % | Numbered notes matching the pins (click a pin ↔ highlight a note). Then 3 "tests for the next post". |
+| 03 | **Body: what keeps a viewer** | — (full width) | The video after the hook and before the ending, split into 3–7 parts. A bar shows the share of runtime by part type. Each part is a row: thumbnail frame, time range, type chip, what happens, and "why you keep watching". Answers "what is the video doing here: explaining features, proving, telling a story?" |
+| 04 | **Pacing** | — (full width) | Timeline 0 → duration: thin black ticks = cuts, thicker blue = text cards/pattern interrupts, shaded bands = predicted drop-risk zones. Stats: cuts, cuts per 10 s, longest shot, text cards. |
+| 05 | **Ending and call to action** | Strip of the last 3 frames with notes; stat row: ending type, time the CTA starts | A checklist of closing elements, each Present/Missing with the evidence (quote + timestamp), then a short read of how the ending turns a viewer into a buyer (ad) or how the video lands (organic). |
+| 06 | **Key frame + next tests** | The key frame with 4–6 numbered pins at x/y % | Numbered notes matching the pins (click a pin ↔ highlight a note). Then 3 "tests for the next post". |
 
 Report rules:
 
-- A horizontal scroll-snap deck: tabs 01–04, Previous/Next buttons, arrow keys, swipe.
+- A horizontal scroll-snap deck: tabs 01–06, Previous/Next buttons, arrow keys, swipe.
 - One self-contained HTML file. Frames embedded as base64 JPEG (≤600 px wide, quality ~70).
   No external images or scripts. Fonts are the only external requests.
-- Persistent footer bar: `DREAM ASPECT · 0X / 04` and a black CTA button (text and link from env).
+- Persistent footer bar: `DREAM ASPECT · 0X / 06` and a black CTA button (text and link from env).
 - Anything predicted or judged by the model is labelled as such ("predicted", "our read").
   Drop-risk zones are predictions, never drawn as a retention curve. No retention curve in v0.
 - A missing value renders as "—". Never invent a number.
@@ -168,17 +170,19 @@ Two kinds of output, kept separate in code and in the JSON:
 
 **Measured** (deterministic, `features.py`) — duration, cut timestamps, cuts per 10 s, longest
 shot, time of first cut, time of first spoken word, words per second, silence gaps, engagement
-rate, vs-median %.
+rate, vs-median %, share of runtime per body part type (computed from the judged part boundaries).
 
 **Judged** (one Claude call, `analyze.py`) — per-frame notes, on-screen text and when it first
-appears, face in first frame, hook type, text-card timestamps, beat map, 7 scores with reasons,
-drivers, key-frame pick + pins, drop-risk zones, 3 tests.
+appears, face in first frame, hook type, text-card timestamps, body parts (boundaries, type, what
+happens, why you keep watching), ending type and CTA checklist, whether it is an ad, 8 scores with
+reasons, drivers, key-frame pick + pins, drop-risk zones, 3 tests.
 
 Steps:
 
 1. `extract`: ffprobe; cut detection with ffmpeg's scene filter (`select='gt(scene,T)'`,
    `T` from the rubric, default 0.30; merge cuts closer than 0.4 s). Frames: the 6 hook frames,
-   then one mid-shot frame per shot, capped at 30 (sample evenly if more). Resize to 768 px long edge.
+   then one mid-shot frame per shot, capped at 30 (sample evenly if more), then 3 frames from the
+   last 5 s (at −5 s, −2.5 s and the final frame). Resize to 768 px long edge.
 2. `transcribe`: audio → faster-whisper with word timestamps. No speech → empty transcript, not an error.
 3. `features`: compute the measured block.
 4. `analyze`: one request to Claude with the frames (each preceded by a text line giving its index
@@ -206,13 +210,20 @@ Retries: each stage retries once on a transient error; the SDK already retries A
   "metrics": {"views": null, "likes": null, "comments": null,
               "engagement_rate": null, "account_median_views": null, "vs_median_pct": null},
   "verdict": {"headline": "", "drivers": ["", "", ""],
-              "scores": [{"factor": "Hook", "score": 7, "why": ""}]},   // 7 factors, 1–10
+              "scores": [{"factor": "Hook", "score": 7, "why": ""}],    // 8 factors, 1–10
+              "is_ad": false},
   "hook": {"type": "", "read": "",
            "frames": [{"t": 0.0, "note": "", "image": "frame id"}],     // 6 items
            "face_s": null, "first_word_s": null, "first_text_s": null, "first_cut_s": null},
+  "body": {"read": "",
+           "parts": [{"start_s": 0, "end_s": 0, "type": "", "what": "", "keeps": "",
+                      "image": "frame id"}],                            // 3–7, types in RUBRIC_V0
+           "type_share": {"Demo": 0.4}},                                // measured from parts
   "pacing": {"cuts_s": [], "cuts_per_10s": 0.0, "longest_shot_s": 0.0,
-             "text_cards_s": [], "risk_zones": [{"start_s": 0, "end_s": 0, "why": ""}],
-             "beats": [{"name": "hook|setup|middle|payoff|cta", "start_s": 0, "note": ""}]},
+             "text_cards_s": [], "risk_zones": [{"start_s": 0, "end_s": 0, "why": ""}]},
+  "ending": {"type": "", "cta_start_s": null, "read": "",
+             "frames": [{"t": 0.0, "note": "", "image": "frame id"}],   // 3 items
+             "checks": [{"name": "Spoken ask", "present": true, "evidence": ""}]},  // 6, RUBRIC_V0
   "key_frame": {"t": 0.0, "image": "frame id",
                 "pins": [{"x_pct": 0, "y_pct": 0, "title": "", "note": ""}]},  // 4–6
   "tests": [{"title": "", "why": ""}],                                         // 3

@@ -1,6 +1,6 @@
 # Reel Breakdown
 
-Paste an Instagram video link, get a 4-slide "why it worked" breakdown as a web page.
+Paste an Instagram video link, get a 6-slide "why it worked" breakdown as a web page.
 
 Dream Aspect lead magnet and internal analysis tool.
 

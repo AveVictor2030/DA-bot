@@ -5,7 +5,7 @@ after we run our own 25 videos through `reelscan batch` and compare features aga
 So everything here must live in `rubric/v0.yaml` (numbers) and one prompt file (wording), not be
 scattered through code. Each report records `rubric_version`.
 
-## Factors (each scored 1–10, with a one-line reason)
+## Factors (8, each scored 1–10, with a one-line reason)
 
 | Factor | What it asks | Signals the model should look at |
 |---|---|---|
@@ -15,6 +15,7 @@ scattered through code. Each report records `rubric_version`.
 | **Authenticity** | Does it feel like real people, not an ad? | Real customers/staff, natural speech, unpolished moments, real location. |
 | **Brand integration** | Is the brand present without interrupting? | Product/logo visible in scene (clothing, signage, product in hand) vs. overlays and end cards. Time of first brand appearance. |
 | **Payoff** | Does it deliver what the hook promised? | The question is answered or the tension resolved. Ending is not abrupt. There is a reason to watch to the end. |
+| **Call to action** | Does the ending tell the viewer what to do next, and give a reason to do it? | The ending checklist below. For organic posts, judge the invitation (comment, follow, share) instead of a sale. |
 | **Share potential** | Would someone send, save or comment? | Relatable or useful moment, a question aimed at the viewer, a quotable line, a loop back to the start. |
 
 Scoring anchors: 1–3 = a clear weakness that likely costs views; 4–6 = average for branded social
@@ -25,6 +26,44 @@ range and not cluster at 7.
 
 `question` · `bold claim` · `result first` · `visual surprise` · `in-the-middle-of-action` ·
 `direct address` · `text-led` · `slow intro (no hook)`
+
+## Body: what keeps a viewer
+
+The body is everything between the hook (first ~3 s) and the ending. The model splits it into 3–7
+parts at natural boundaries (topic change, new speaker, new scene), aligned to cut timestamps
+where possible. For each part:
+
+- **type** — one of: `Demo` (product shown in use) · `Feature` (what it is / does, specs) ·
+  `Benefit` (what it does for you) · `Proof` (results, testimonial, numbers, reviews) ·
+  `Story` (personal narrative) · `Q&A` (question and answers) · `Problem` (pain or objection) ·
+  `Offer` (price, deal, bundle) · `Entertainment` (joke, stunt, vibe) · `Filler` (nothing new)
+- **what** — one line: what happens on screen and in speech.
+- **keeps** — one line: the reason a viewer stays for the next part. Name the device: an open
+  question not yet answered, a promised result, escalation, a new face or scene, a visual
+  surprise, a countdown/list, humor. If there is none, say "nothing new; drop risk" plainly.
+
+The slide's read (2–3 sentences) says what the body mostly does (for example "70% demo, one proof
+beat, no offer until the end") and whether each part sets up the next.
+
+## Ending and call to action
+
+**Ending type** (pick one): `hard CTA` (direct instruction to buy/sign up) · `soft CTA` (invite,
+follow, learn more) · `offer close` (price/deal is the ending) · `payoff` (resolves the hook, no
+ask) · `loop` (cuts back to the start) · `question to viewer` · `abrupt` (just stops)
+
+**Checklist** (each Present/Missing with evidence: the quote or what is shown, and the timestamp):
+
+1. Spoken ask
+2. On-screen ask (text, button, sticker)
+3. Offer or reason to act now (price, discount, deadline, scarcity)
+4. Next step is clear (exactly where to go / what to tap)
+5. Proof or risk reversal close to the ask (results, reviews, guarantee)
+6. Caption repeats the ask
+
+`is_ad`: the model judges whether the video is an ad (a paid label, product-and-price focus, a
+sales close). If it is, the read explains how the ending moves a viewer to buy and what is
+missing. If it is not, the read explains how the video lands and what it invites (comment,
+follow, share, rewatch); missing sales elements are then not counted as faults.
 
 ## Benchmarks (unvalidated starting points, in `rubric/v0.yaml`)
 
