@@ -65,6 +65,11 @@ sales close). If it is, the read explains how the ending moves a viewer to buy a
 missing. If it is not, the read explains how the video lands and what it invites (comment,
 follow, share, rewatch); missing sales elements are then not counted as faults.
 
+`vault_format` and `production`: tags for the Dream Aspect Ideas Vault in Notion, chosen from
+`vault_formats` and `production_levels` in `rubric/v0.yaml`. Those lists must match the Vault's
+select options exactly. An answer that is not on the list is stored as null, so the report never
+carries a tag the Vault does not have. Both are optional and do not affect the scores.
+
 ## Benchmarks (unvalidated starting points, in `rubric/v0.yaml`)
 
 | Metric | Strong | OK | Weak |

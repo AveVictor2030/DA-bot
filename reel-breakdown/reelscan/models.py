@@ -94,6 +94,8 @@ class Verdict(BaseModel):
     drivers: list[str] = Field(min_length=3, max_length=3)
     scores: list[Score] = Field(min_length=8, max_length=8)
     is_ad: bool
+    vault_format: str | None = None
+    production: str | None = None
 
 
 class FrameNote(BaseModel):

@@ -129,6 +129,8 @@ class AnalysisOutput(BaseModel):
     drivers: list[str]
     scores: list[OutScore]
     is_ad: bool
+    vault_format: str | None = None
+    production: str | None = None
     hook: OutHook
     body: OutBody
     pacing: OutPacing
@@ -172,6 +174,8 @@ def system_prompt(rubric: dict[str, Any], rubric_dir: Path = RUBRIC_DIR) -> str:
         hook_types=", ".join(f"`{t}`" for t in rubric["hook_types"]),
         body_part_types=", ".join(f"`{t}`" for t in rubric["body_part_types"]),
         ending_types=", ".join(f"`{t}`" for t in rubric["ending_types"]),
+        vault_formats=", ".join(f"`{t}`" for t in rubric.get("vault_formats", [])),
+        production_levels=", ".join(f"`{t}`" for t in rubric.get("production_levels", [])),
         ending_checks="\n".join(f"{i}. {c}" for i, c in enumerate(rubric["ending_checks"], 1)),
         benchmarks=yaml.safe_dump(rubric["benchmarks"], sort_keys=False).strip(),
     )
@@ -273,6 +277,14 @@ def _one_of(value: str, allowed: list[str], what: str) -> str:
     return lookup[value.strip().lower()]
 
 
+def _tag(value: str | None, allowed: list[str]) -> str | None:
+    """A Vault tag, spelled as the rubric lists it, or None if it is not on the list."""
+    if not value:
+        return None
+    lookup = {a.lower(): a for a in allowed}
+    return lookup.get(value.strip().lower())
+
+
 def _parts(out: OutBody, frames: list[Frame], end: float, types: list[str]) -> list[BodyPart]:
     shots = [f for f in frames if f.kind == "shot"] or frames
     ids = {f.id for f in frames}
@@ -370,7 +382,14 @@ def normalize(
         headline = " ".join(words[:14])
     try:
         return Judged(
-            verdict=Verdict(headline=headline, drivers=drivers, scores=scores, is_ad=out.is_ad),
+            verdict=Verdict(
+                headline=headline,
+                drivers=drivers,
+                scores=scores,
+                is_ad=out.is_ad,
+                vault_format=_tag(out.vault_format, rubric.get("vault_formats", [])),
+                production=_tag(out.production, rubric.get("production_levels", [])),
+            ),
             hook=Hook(
                 type=_one_of(out.hook.type, rubric["hook_types"], "hook type"),
                 read=out.hook.read,

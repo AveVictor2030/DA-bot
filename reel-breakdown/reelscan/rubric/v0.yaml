@@ -50,6 +50,27 @@ ending_types:
   - question to viewer
   - abrupt
 
+# Tags for the Dream Aspect Ideas Vault (Notion). Must match its select options exactly.
+vault_formats:
+  - Talking head
+  - Skit
+  - UGC / testimonial
+  - Tutorial / how-to
+  - POV
+  - Behind the scenes
+  - Product demo
+  - Trend / remix
+  - Street interview
+  - Before / after
+  - Static / carousel
+
+production_levels:
+  - P1 · phone / UGC
+  - P2 · simple setup
+  - P3 · styled single location
+  - P4 · multi-location / elaborate
+  - P5 · large-scale
+
 ending_checks:
   - Spoken ask
   - On-screen ask
