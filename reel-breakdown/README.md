@@ -50,10 +50,20 @@ Set these variables:
 | `APIFY_TOKEN` | required for Instagram URL fetch |
 | `DATA_DIR` | `/data` (attach a volume at `/data`) |
 | `TRUST_PROXY` | `true` |
-| `ADMIN_TOKEN` | protects `/admin/inspo` |
+| `ADMIN_TOKEN` | protects `/admin/inspo` and the batch API below |
 | `CTA_URL` | report CTA link |
 | `PUBLIC_BASE_URL` | public https origin used in emails (e.g. `https://your-app.up.railway.app`) |
 | `RESEND_API_KEY` / `EMAIL_FROM` | optional; skip email if unset |
 | `PORT` | provided by Railway |
 
 The container listens on `$PORT` (default 8000).
+
+## Batch API (Dream Aspect only)
+
+For running many reels in a row, for example to calibrate the rubric. Send the header
+`X-Admin-Token: <ADMIN_TOKEN>`. These jobs have no rate limit, send no email, and add nothing
+to the lead or inspiration lists.
+
+- `POST /api/admin/jobs` with `{"url": "https://www.instagram.com/reel/…/"}` returns `{"job_id"}`.
+- `GET /api/jobs/{job_id}` shows progress, the same as for any job.
+- `GET /api/admin/reports/{report_id}.json` returns the full `report.json`.

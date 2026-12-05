@@ -14,7 +14,7 @@ from reelscan.providers.base import FetchError, VideoSource
 from reelscan.providers.localfile import LocalFile
 from reelscan.report.render import load_report_json
 from reelscan.web.emailer import make_email_client, public_base, send_report_email
-from reelscan.web.jobs import JobStore
+from reelscan.web.jobs import INTERNAL_EMAIL, JobStore
 
 log = logging.getLogger(__name__)
 
@@ -152,6 +152,8 @@ class WorkerPool:
                 self._cleanup_path(upload_path)
 
     def _email_report(self, job) -> None:
+        if job.email == INTERNAL_EMAIL:
+            return
         base = public_base(self.settings)
         report_url = f"{base}/r/{job.report_id}"
         token = self.store.get_list_token(job.email)
