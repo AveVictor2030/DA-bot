@@ -4,7 +4,7 @@ from typing import Any
 import yaml
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-RUBRIC_DIR = Path(__file__).resolve().parent.parent / "rubric"
+RUBRIC_DIR = Path(__file__).resolve().parent / "rubric"
 
 
 class Settings(BaseSettings):

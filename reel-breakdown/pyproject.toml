@@ -38,7 +38,7 @@ dev = [
 include = ["reelscan*"]
 
 [tool.setuptools.package-data]
-reelscan = ["report/*.j2", "web/templates/*.html"]
+reelscan = ["report/*.j2", "web/templates/*.html", "rubric/*"]
 
 [tool.ruff]
 line-length = 100

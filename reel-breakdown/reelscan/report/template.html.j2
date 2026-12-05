@@ -101,17 +101,19 @@ ol.notes .n{width:26px;height:26px;border-radius:50%;background:var(--blue);colo
 @media(max-width:820px){.sl{grid-template-columns:minmax(0,1fr)}.sl>.frame,.sl>.fwrap,.verdict .v-cover{max-width:420px}.verdict.sl{grid-template-areas:"cover" "head" "stats" "bars" "drivers";justify-items:start}.strip{grid-template-columns:repeat(3,minmax(0,1fr))}.seg{grid-template-columns:48px minmax(0,1fr)}.seg .frame{grid-row:1/span 3}.seg time{grid-column:2}.seg>div:not(.frame){grid-column:2}.row{grid-template-columns:minmax(0,1fr) auto}.row em{grid-column:2}.row span{grid-column:1/-1;grid-row:2}}
 @media(max-width:640px){
 .frame.hero{max-height:38vh;width:min(100%,calc(38vh * var(--video-ar-w,9) / var(--video-ar-h,16)));margin-inline:auto}
-.verdict.sl{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;grid-template-areas:"head" "stats" "cover" "bars" "drivers"}
-.verdict .v-cover{grid-area:cover;max-width:none}
+.verdict.sl{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;grid-template-areas:"head" "stats" "cover" "bars" "drivers";justify-items:stretch}
+.verdict .v-cover{grid-area:cover;max-width:none;justify-self:center}
 .verdict .v-head{grid-area:head}
-.verdict .v-stats{grid-area:stats;margin-bottom:0}
-.verdict .v-bars{grid-area:bars}
-.verdict .v-drivers{grid-area:drivers;margin-top:0}
+.verdict .v-stats{grid-area:stats;margin-bottom:0;width:100%;grid-template-columns:repeat(3,minmax(0,1fr))}
+.verdict .v-bars{grid-area:bars;width:100%}
+.verdict .v-drivers{grid-area:drivers;margin-top:0;width:100%}
 .verdict h2{font-size:23px;letter-spacing:-.01em;line-height:1.25;margin-bottom:8px}
 .verdict .lead{display:none}
-.stat strong{font-size:22px}
+.stat{padding:12px 8px}
+.stat strong{font-size:18px}
+.bar{grid-template-columns:7em minmax(0,1fr) 2em;gap:8px;width:100%}
 }
-@media(max-width:600px){nav button{padding:8px 10px;font-size:13px}nav button em{display:none}.wm .long{display:none}.bar{grid-template-columns:7.5em minmax(0,1fr) 2.2em}}
+@media(max-width:600px){nav button{padding:8px 10px;font-size:13px}nav button em{display:none}.wm .long{display:none}}
 </style>
 </head>
 <body style="--video-ar: {{ video_aspect }}; --video-ar-w: {{ report.post.width or 9 }}; --video-ar-h: {{ report.post.height or 16 }}">

@@ -8,7 +8,6 @@ WORKDIR /app
 
 COPY pyproject.toml README.md ./
 COPY reelscan ./reelscan
-COPY rubric ./rubric
 
 RUN pip install --no-cache-dir . \
   && python -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8')"

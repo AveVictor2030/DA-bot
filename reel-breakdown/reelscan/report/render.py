@@ -133,6 +133,39 @@ def _clamp_pin(value: float) -> float:
     return max(4.0, min(96.0, value))
 
 
+def _spread_pins(pins: list, *, min_sep_pct: float = 9.0) -> list:
+    """Nudge pin centres so Euclidean distance in % space is at least min_sep_pct."""
+    pts = [(_clamp_pin(p.x_pct), _clamp_pin(p.y_pct)) for p in pins]
+    for _ in range(40):
+        moved = False
+        for i in range(len(pts)):
+            for j in range(i + 1, len(pts)):
+                dx = pts[j][0] - pts[i][0]
+                dy = pts[j][1] - pts[i][1]
+                dist = (dx * dx + dy * dy) ** 0.5
+                if dist >= min_sep_pct:
+                    continue
+                if dist < 1e-6:
+                    dx, dy, dist = min_sep_pct, 0.0, min_sep_pct
+                push = (min_sep_pct - dist) / 2.0
+                nx, ny = dx / dist, dy / dist
+                pts[i] = (
+                    _clamp_pin(pts[i][0] - push * nx),
+                    _clamp_pin(pts[i][1] - push * ny),
+                )
+                pts[j] = (
+                    _clamp_pin(pts[j][0] + push * nx),
+                    _clamp_pin(pts[j][1] + push * ny),
+                )
+                moved = True
+        if not moved:
+            break
+    return [
+        pin.model_copy(update={"x_pct": pts[i][0], "y_pct": pts[i][1]})
+        for i, pin in enumerate(pins)
+    ]
+
+
 def _context(report: Report, settings: Settings, frame_map: dict[str, str]) -> dict[str, Any]:
     _validate_frame_map(report, frame_map)
     scores = report.verdict.scores
@@ -149,10 +182,7 @@ def _context(report: Report, settings: Settings, frame_map: dict[str, str]) -> d
         }
         for part_type in report.body.type_share
     ]
-    display_pins = [
-        pin.model_copy(update={"x_pct": _clamp_pin(pin.x_pct), "y_pct": _clamp_pin(pin.y_pct)})
-        for pin in report.key_frame.pins
-    ]
+    display_pins = _spread_pins(report.key_frame.pins)
     return {
         "settings": settings,
         "report": report,

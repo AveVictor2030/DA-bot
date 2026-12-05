@@ -121,9 +121,14 @@ def create_app(
         return rows
 
     def _require_admin(token: str | None) -> None:
-        if not settings.admin_token:
+        expected = settings.admin_token
+        if not expected:
             raise HTTPException(status_code=403, detail="admin is not configured")
-        if not token or token != settings.admin_token:
+        try:
+            ok = bool(token) and secrets.compare_digest(token, expected)
+        except (TypeError, ValueError):
+            ok = False
+        if not ok:
             raise HTTPException(status_code=401, detail="unauthorized")
 
     @asynccontextmanager
@@ -258,9 +263,7 @@ def create_app(
         )
 
     @app.get("/admin/inspo", response_class=HTMLResponse)
-    def admin_inspo(
-        request: Request, token: Annotated[str | None, Query()] = None
-    ) -> HTMLResponse:
+    def admin_inspo(request: Request, token: Annotated[str | None, Query()] = None) -> HTMLResponse:
         _require_admin(token)
         entries = _inspo_view(store.list_all_inspo())
         return templates.TemplateResponse(
