@@ -177,7 +177,7 @@ def test_analyze_returns_a_valid_judged_block(rubric, extracted, measured, propo
     assert judged.ending.type == "abrupt"
     assert [c.name for c in judged.ending.checks] == rubric["ending_checks"]
     assert len(judged.ending.frames) == 3
-    assert 4 <= len(judged.key_frame.pins) <= 6
+    assert 3 <= len(judged.key_frame.pins) <= 4
     assert judged.key_frame.t == next(f.t for f in extracted.frames if f.id == "shot_1")
     assert len(judged.tests) == 3
 
@@ -292,8 +292,8 @@ def test_one_too_many_values_are_trimmed_or_merged(rubric, extracted, measured, 
     judged, _ = run(rubric, extracted, measured, proposals, data)
     assert len(judged.verdict.drivers) == 3
     assert len(judged.tests) == 3
-    assert len(judged.key_frame.pins) == 6
-    assert len(judged.body.parts) == 7
+    assert len(judged.key_frame.pins) == 4
+    assert len(judged.body.parts) == 5
 
 
 @pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens"])
@@ -334,11 +334,55 @@ def test_json_wrapped_in_code_fence(rubric, extracted, measured, proposals):
     assert judged.verdict.headline == payload["headline"]
 
 
-def test_headline_trimmed_to_14_words(rubric, extracted, measured, proposals):
+def test_headline_trimmed_to_12_words(rubric, extracted, measured, proposals):
     data = output_dict(rubric)
     data["headline"] = " ".join(f"word{i}" for i in range(1, 20))
     judged, _ = run(rubric, extracted, measured, proposals, data)
-    assert len(judged.verdict.headline.split()) == 14
+    assert len(judged.verdict.headline.split()) == 12
+
+
+def test_normalize_enforces_word_limits(rubric, extracted, measured, proposals):
+    data = output_dict(rubric)
+    long = " ".join(f"w{i}" for i in range(30))
+    data["headline"] = long
+    data["hook"]["read"] = long
+    data["hook"]["notes"] = [{"image": f"hook_{i}", "note": long} for i in range(6)]
+    data["body"]["read"] = long
+    for part in data["body"]["parts"]:
+        part["what"] = long
+        part["keeps"] = long
+    data["pacing"]["risk_zones"] = [{"start_s": 0.0, "end_s": 3.0, "why": long}]
+    data["ending"]["read"] = long
+    data["ending"]["notes"] = [{"image": f"end_{i}", "note": long} for i in range(3)]
+    data["ending"]["checks"] = [
+        {"name": c, "present": i == 0, "evidence": long}
+        for i, c in enumerate(rubric["ending_checks"])
+    ]
+    data["scores"] = [{"factor": f, "score": 6, "why": long} for f in rubric["factors"]]
+    data["key_frame"]["pins"] = [
+        {"x_pct": 10 * i, "y_pct": 20, "title": long, "note": long} for i in range(5)
+    ]
+    data["tests"] = [{"title": long, "why": long} for _ in range(3)]
+    judged, _ = run(rubric, extracted, measured, proposals, data)
+    assert len(judged.verdict.headline.split()) == 12
+    assert len(judged.hook.read.split()) == 20
+    assert all(len(f.note.split()) == 10 for f in judged.hook.frames)
+    assert len(judged.body.read.split()) == 20
+    assert all(len(p.what.split()) == 12 for p in judged.body.parts)
+    assert all(len(p.keeps.split()) == 10 for p in judged.body.parts)
+    assert all(len(z.why.split()) == 12 for z in judged.pacing.risk_zones)
+    assert len(judged.ending.read.split()) == 20
+    assert all(len(f.note.split()) == 10 for f in judged.ending.frames)
+    present = next(c for c in judged.ending.checks if c.present)
+    missing = next(c for c in judged.ending.checks if not c.present)
+    assert len(present.evidence.split()) == 8
+    assert missing.evidence == ""
+    assert all(len(s.why.split()) == 8 for s in judged.verdict.scores)
+    assert len(judged.key_frame.pins) == 4
+    assert all(len(p.title.split()) == 4 for p in judged.key_frame.pins)
+    assert all(len(p.note.split()) == 12 for p in judged.key_frame.pins)
+    assert all(len(t.title.split()) == 8 for t in judged.tests)
+    assert all(len(t.why.split()) == 12 for t in judged.tests)
 
 
 def test_request_shape(rubric, extracted, measured, proposals):
@@ -400,7 +444,10 @@ def test_invalid_answers_fail_with_a_clear_error(rubric, extracted, measured, pr
         ("hook notes missing", lambda d: d["hook"]["notes"].pop()),
         ("scores missing", lambda d: d["scores"].pop()),
         ("key frame", lambda d: d["key_frame"].update(image="nope")),
-        ("does not fit", lambda d: d["key_frame"]["pins"].pop()),
+        (
+            "at least 3 pins",
+            lambda d: d["key_frame"].update(pins=d["key_frame"]["pins"][:2]),
+        ),
     ]
     for match, mutate in cases:
         data = output_dict(rubric)

@@ -47,7 +47,11 @@ def test_render_from_report_json_only(extracted, rubric, tmp_path):
     )
     loaded, frame_map = load_report_json(json_path)
     html = render_html(loaded, frame_map, Settings(_env_file=None))
-    assert "predicted drop-risk zones" in html.lower()
+    assert 'data-name="Standout"' in html
+    assert 'data-name="Scores and next tests"' in html
+    assert "Likely driver" not in html
+    assert "touch-action:pan-y" in html
+    assert "scroll-snap" not in html
     assert "Dream Aspect" in html
     assert 'id="cta"' in html
     assert "window.location.href" not in html

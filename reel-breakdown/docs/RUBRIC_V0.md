@@ -29,7 +29,7 @@ range and not cluster at 7.
 
 ## Body: what keeps a viewer
 
-The body is everything between the hook (first ~3 s) and the ending. The model splits it into 3–7
+The body is everything between the hook (first ~3 s) and the ending. The model splits it into 3–5
 parts at natural boundaries (topic change, new speaker, new scene), aligned to cut timestamps
 where possible. For each part:
 
@@ -37,13 +37,12 @@ where possible. For each part:
   `Benefit` (what it does for you) · `Proof` (results, testimonial, numbers, reviews) ·
   `Story` (personal narrative) · `Q&A` (question and answers) · `Problem` (pain or objection) ·
   `Offer` (price, deal, bundle) · `Entertainment` (joke, stunt, vibe) · `Filler` (nothing new)
-- **what** — one line: what happens on screen and in speech.
-- **keeps** — one line: the reason a viewer stays for the next part. Name the device: an open
+- **what** — ≤ 12 words: what happens on screen and in speech.
+- **keeps** — ≤ 10 words: the reason a viewer stays for the next part. Name the device: an open
   question not yet answered, a promised result, escalation, a new face or scene, a visual
   surprise, a countdown/list, humor. If there is none, say "nothing new; drop risk" plainly.
 
-The slide's read (2–3 sentences) says what the body mostly does (for example "70% demo, one proof
-beat, no offer until the end") and whether each part sets up the next.
+The slide's read is one sentence (≤ 20 words) on what the body mostly does.
 
 ## Ending and call to action
 
@@ -51,7 +50,7 @@ beat, no offer until the end") and whether each part sets up the next.
 follow, learn more) · `offer close` (price/deal is the ending) · `payoff` (resolves the hook, no
 ask) · `loop` (cuts back to the start) · `question to viewer` · `abrupt` (just stops)
 
-**Checklist** (each Present/Missing with evidence: the quote or what is shown, and the timestamp):
+**Checklist** (each Present/Missing; evidence ≤ 8 words when Present; empty when Missing):
 
 1. Spoken ask
 2. On-screen ask (text, button, sticker)
@@ -61,9 +60,9 @@ ask) · `loop` (cuts back to the start) · `question to viewer` · `abrupt` (jus
 6. Caption repeats the ask
 
 `is_ad`: the model judges whether the video is an ad (a paid label, product-and-price focus, a
-sales close). If it is, the read explains how the ending moves a viewer to buy and what is
-missing. If it is not, the read explains how the video lands and what it invites (comment,
-follow, share, rewatch); missing sales elements are then not counted as faults.
+sales close). The ending read is one sentence (≤ 20 words). If it is an ad, how the ending moves
+a viewer to buy. If not, how the video lands and what it invites; missing sales elements are then
+not counted as faults.
 
 ## Benchmarks (unvalidated starting points, in `rubric/v0.yaml`)
 
@@ -94,26 +93,27 @@ clearly fine in context:
 
 These are shown as shaded bands labelled "predicted drop risk". They are not retention data.
 
-## Key frame
+## Standout key frame
 
-The model picks the single frame that best shows the video's mechanics (usually the busiest one:
-people + caption + brand + prop), and places 4–6 pins on distinct things a marketer can copy or
-fix. Each pin: a 2–4 word title and one sentence. Pins must point at something visible at that
-x/y position.
+The model picks the single frame that best shows what makes the video stand out (usually the
+busiest one: people + caption + brand + prop), and places 3–4 pins, most important first. Pin 1 is
+the single biggest reason. Each pin: a 2–4 word title and a ≤ 12 word note, pointing at something
+visible at that x/y position. Pins replace the on-page "likely drivers" list.
 
 ## Drivers and tests
 
-- **Drivers** (3): the things most likely responsible for performance, each tied to a factor and a
-  timestamp. Phrase as "likely", not as proven cause.
+- **Drivers** (3): kept in the report JSON for batch/tuning; not rendered on the page. Phrase as
+  "likely", not as proven cause.
 - **Tests** (3): concrete changes for the next post, each addressing the lowest-scoring factors.
-  One line of what to do, one line of why. Things to try, not guarantees.
+  Title ≤ 8 words, why ≤ 12 words. Things to try, not guarantees.
 
 ## Prompt rules
 
 - The model is told which numbers are measured and must not change them.
 - It gets frame index + timestamp before each image, and must cite timestamps in notes.
 - It must describe only what is visible or audible; no guesses about budget, intent or audience size.
-- Writing style: plain, short sentences, no hype, no emoji, sentence case.
+- Writing style: plain, short sentences, no hype, no emoji, sentence case. Headline ≤ 12 words;
+  hook/body/ending reads ≤ 20 words; score reasons ≤ 8 words. Code trims to these limits.
 
 ## Tuning plan (after M4)
 

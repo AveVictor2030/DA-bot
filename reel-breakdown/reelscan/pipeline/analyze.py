@@ -254,6 +254,14 @@ def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
 
+def _trim_words(text: str, max_words: int) -> str:
+    """Cut at the word limit with no ellipsis mid-word."""
+    words = text.split()
+    if len(words) <= max_words:
+        return " ".join(words)
+    return " ".join(words[:max_words])
+
+
 def _time(value: float | None, end: float) -> float | None:
     return None if value is None else round(_clamp(value, 0.0, end), 3)
 
@@ -291,12 +299,12 @@ def _parts(out: OutBody, frames: list[Frame], end: float, types: list[str]) -> l
                 start_s=round(start, 3),
                 end_s=round(stop, 3),
                 type=_one_of(raw.type, types, "body part type"),
-                what=raw.what,
-                keeps=raw.keeps,
+                what=_trim_words(raw.what, 12),
+                keeps=_trim_words(raw.keeps, 10),
                 image=image,
             )
         )
-    while len(parts) > 7:
+    while len(parts) > 5:
         spans = [part.end_s - part.start_s for part in parts]
         idx = spans.index(min(spans))
         left = max(0, idx - 1)
@@ -328,7 +336,13 @@ def _risk_zones(out: list[OutRisk], proposals: list[RiskProposal], end: float) -
         if stop <= start:
             continue
         if any(start < p.end_s and p.start_s < stop for p in proposals):
-            zones.append(RiskZone(start_s=round(start, 3), end_s=round(stop, 3), why=raw.why))
+            zones.append(
+                RiskZone(
+                    start_s=round(start, 3),
+                    end_s=round(stop, 3),
+                    why=_trim_words(raw.why, 12),
+                )
+            )
     return zones
 
 
@@ -348,7 +362,7 @@ def normalize(
         Score(
             factor=f,
             score=int(_clamp(by_factor[f.lower()].score, 1, 10)),
-            why=by_factor[f.lower()].why,
+            why=_trim_words(by_factor[f.lower()].why, 8),
         )
         for f in rubric["factors"]
     ]
@@ -363,24 +377,33 @@ def normalize(
     parts = _parts(out.body, frames, end, rubric["body_part_types"])
     drivers = out.drivers[:3]
     tests = out.tests[:3]
-    pins = out.key_frame.pins[:6]
-    headline = " ".join(out.headline.split())
-    words = headline.split()
-    if len(words) > 14:
-        headline = " ".join(words[:14])
+    pins = out.key_frame.pins[:4]
+    if len(pins) < 3:
+        raise AnalysisError("key frame needs at least 3 pins")
+    headline = _trim_words(out.headline, 12)
+    hook_frames = _notes(out.hook.notes, [f for f in frames if f.kind == "hook"], "hook")
+    hook_frames = [
+        FrameNote(t=f.t, note=_trim_words(f.note, 10), image=f.image) for f in hook_frames
+    ]
+    end_frames = _notes(out.ending.notes, [f for f in frames if f.kind == "end"], "ending")
+    end_frames = [FrameNote(t=f.t, note=_trim_words(f.note, 10), image=f.image) for f in end_frames]
     try:
         return Judged(
             verdict=Verdict(headline=headline, drivers=drivers, scores=scores, is_ad=out.is_ad),
             hook=Hook(
                 type=_one_of(out.hook.type, rubric["hook_types"], "hook type"),
-                read=out.hook.read,
-                frames=_notes(out.hook.notes, [f for f in frames if f.kind == "hook"], "hook"),
+                read=_trim_words(out.hook.read, 20),
+                frames=hook_frames,
                 face_s=_time(out.hook.face_s, end),
                 first_word_s=measured.first_word_s,
                 first_text_s=_time(out.hook.first_text_s, end),
                 first_cut_s=measured.first_cut_s,
             ),
-            body=Body(read=out.body.read, parts=parts, type_share=type_share(parts)),
+            body=Body(
+                read=_trim_words(out.body.read, 20),
+                parts=parts,
+                type_share=type_share(parts),
+            ),
             pacing=Pacing(
                 cuts_s=measured.cuts_s,
                 cuts_per_10s=measured.cuts_per_10s,
@@ -393,13 +416,17 @@ def normalize(
             ending=Ending(
                 type=_one_of(out.ending.type, rubric["ending_types"], "ending type"),
                 cta_start_s=_time(out.ending.cta_start_s, end),
-                read=out.ending.read,
-                frames=_notes(out.ending.notes, [f for f in frames if f.kind == "end"], "ending"),
+                read=_trim_words(out.ending.read, 20),
+                frames=end_frames,
                 checks=[
                     Check(
                         name=c,
                         present=by_check[c.lower()].present,
-                        evidence=by_check[c.lower()].evidence,
+                        evidence=(
+                            ""
+                            if not by_check[c.lower()].present
+                            else _trim_words(by_check[c.lower()].evidence, 8)
+                        ),
                     )
                     for c in rubric["ending_checks"]
                 ],
@@ -411,13 +438,15 @@ def normalize(
                     Pin(
                         x_pct=_clamp(p.x_pct, 0, 100),
                         y_pct=_clamp(p.y_pct, 0, 100),
-                        title=p.title,
-                        note=p.note,
+                        title=_trim_words(p.title, 4),
+                        note=_trim_words(p.note, 12),
                     )
                     for p in pins
                 ],
             ),
-            tests=[NextTest(title=t.title, why=t.why) for t in tests],
+            tests=[
+                NextTest(title=_trim_words(t.title, 8), why=_trim_words(t.why, 12)) for t in tests
+            ],
         )
     except ValidationError as exc:
         raise AnalysisError(f"model output does not fit the report: {exc}") from exc

@@ -31,7 +31,19 @@ def main(argv: list[str] | None = None) -> int:
         fake = args.fake_analysis
         if fake is None and os.environ.get("REELSCAN_FAKE_ANALYSIS_JSON"):
             fake = Path(os.environ["REELSCAN_FAKE_ANALYSIS_JSON"])
-        result = run(args.url_or_file, args.out, settings=settings, fake_analysis_path=fake)
+        source = None
+        target = args.url_or_file
+        if settings.apify_token and "instagram.com" in target.lower():
+            from reelscan.providers.apify import ApifyInstagram
+
+            source = ApifyInstagram(settings, download_dir=settings.data_dir / "downloads")
+        result = run(
+            target,
+            args.out,
+            settings=settings,
+            source=source,
+            fake_analysis_path=fake,
+        )
         print(result.json_path)
         print(result.html_path)
         return 0
