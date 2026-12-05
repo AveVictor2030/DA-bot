@@ -17,6 +17,5 @@ ENV DATA_DIR=/data \
     PORT=8000
 
 EXPOSE 8000
-VOLUME ["/data"]
 
 CMD ["sh", "-c", "uvicorn --factory reelscan.web.app:create_app --host 0.0.0.0 --port ${PORT:-8000}"]
