@@ -404,9 +404,7 @@ def test_missing_source_user_facing_error(fake_json, tmp_path):
 
 
 def test_admin_batch_job_skips_limit_email_and_lists(fixture_video, fake_json, tmp_path):
-    settings = Settings(
-        _env_file=None, data_dir=tmp_path / "data", workers=1, admin_token="s3cret"
-    )
+    settings = Settings(_env_file=None, data_dir=tmp_path / "data", workers=1, admin_token="s3cret")
 
     class Mailer:
         def __init__(self):

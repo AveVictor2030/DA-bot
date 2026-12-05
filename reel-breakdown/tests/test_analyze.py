@@ -192,6 +192,22 @@ def test_type_share_is_computed_from_part_boundaries(rubric, extracted, measured
     assert sum(share.values()) == 1.0
 
 
+def test_vault_tags_are_spelled_as_the_rubric_or_dropped(rubric, extracted, measured, proposals):
+    data = output_dict(rubric)
+    data.update(vault_format="  product DEMO ", production="P2 · simple setup")
+    judged, _ = run(rubric, extracted, measured, proposals, data)
+    assert judged.verdict.vault_format == "Product demo"
+    assert judged.verdict.production == "P2 · simple setup"
+    data.update(vault_format="Vlog", production=None)
+    judged, _ = run(rubric, extracted, measured, proposals, data)
+    assert judged.verdict.vault_format is None and judged.verdict.production is None
+
+
+def test_vault_tags_are_optional(rubric, extracted, measured, proposals):
+    judged, _ = run(rubric, extracted, measured, proposals)
+    assert judged.verdict.vault_format is None and judged.verdict.production is None
+
+
 def test_wrong_measured_numbers_are_replaced(rubric, extracted, measured, proposals):
     data = output_dict(rubric)
     data["hook"].update(first_word_s=0.2, first_cut_s=99.0)
@@ -371,6 +387,8 @@ def test_system_prompt_fills_every_rubric_list(rubric):
     for name in rubric["factors"] + rubric["ending_checks"]:
         assert name in prompt
     for name in rubric["hook_types"] + rubric["body_part_types"] + rubric["ending_types"]:
+        assert f"`{name}`" in prompt
+    for name in rubric["vault_formats"] + rubric["production_levels"]:
         assert f"`{name}`" in prompt
 
 

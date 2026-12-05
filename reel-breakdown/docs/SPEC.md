@@ -211,7 +211,9 @@ Retries: each stage retries once on a transient error; the SDK already retries A
               "engagement_rate": null, "account_median_views": null, "vs_median_pct": null},
   "verdict": {"headline": "", "drivers": ["", "", ""],
               "scores": [{"factor": "Hook", "score": 7, "why": ""}],    // 8 factors, 1–10
-              "is_ad": false},
+              "is_ad": false,
+              "vault_format": null,   // one of rubric vault_formats, or null
+              "production": null},    // one of rubric production_levels, or null
   "hook": {"type": "", "read": "",
            "frames": [{"t": 0.0, "note": "", "image": "frame id"}],     // 6 items
            "face_s": null, "first_word_s": null, "first_text_s": null, "first_cut_s": null},

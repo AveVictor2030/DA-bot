@@ -35,6 +35,8 @@ Anchors: 1–3 is a clear weakness that likely costs views; 4–6 is average for
 - `headline`: one line, the main finding; at most 14 words.
 - `drivers`: exactly 3. The things most likely responsible for how the video performed. Tie each to a factor and a timestamp. Say "likely", never claim proven cause.
 - `is_ad`: true if the video is an ad (a paid label, a product-and-price focus, a sales close), else false.
+- `vault_format`: the one format that best describes the whole video, exactly one of $vault_formats. Use null if none fits.
+- `production`: how much production the video took, judged from the frames, exactly one of $production_levels. P1 is shot on a phone by one person with no setup; P2 adds simple lighting or a tripod in one place; P3 is a styled single location; P4 is several locations or an elaborate setup; P5 is a large crew, set or effects. Use null if you cannot tell.
 
 # Hook (0–3 s)
 
