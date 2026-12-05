@@ -48,6 +48,8 @@ def _make_report(
             caption=post_data.caption,
             duration_s=measured.duration_s,
             analyzed_s=measured.analyzed_s,
+            width=extracted.info.width or None,
+            height=extracted.info.height or None,
         ),
         metrics=Metrics(
             views=measured.views,

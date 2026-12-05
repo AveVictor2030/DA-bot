@@ -6,3 +6,10 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
+
+# phone screenshot intermediates
+docs/manual-checks/**/_work/
+
+build/
+*.egg-info/
+dist/

@@ -15,7 +15,7 @@
 html,body{max-width:100%;overflow-x:clip}
 body{background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Display",Arial,sans-serif;letter-spacing:-.01em;margin:0}
 h1,h2,h3{font-family:"Nohemi","Red Hat Display",Arial,sans-serif;font-weight:500;letter-spacing:-.03em;line-height:1.05;margin:0}
-img{display:block;width:100%;height:100%;object-fit:cover}
+img{display:block;width:100%;height:100%;object-fit:cover}.frame.hero{aspect-ratio:var(--video-ar,9/16);background:var(--off)}.frame.hero img{object-fit:contain;background:var(--off)}.meta{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .wrap{max-width:1240px;margin:0 auto;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
 .lab{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--soft)}
 .lab.inline{display:inline}
@@ -36,7 +36,13 @@ nav button[aria-current=true] span{color:var(--blue)}
 .deck::-webkit-scrollbar{display:none}
 .slide{flex:0 0 100%;scroll-snap-align:start;padding-block:26px 30px}
 .sl{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:clamp(20px,4vw,56px);align-items:start}
-.frame{position:relative;border-radius:10px;overflow:hidden;aspect-ratio:600/659;background:var(--off);border:1px solid var(--line)}
+.verdict.sl{grid-template-columns:minmax(0,4fr) minmax(0,6fr);grid-template-areas:"cover head" "cover stats" "cover bars" "cover drivers"}
+.verdict .v-cover{grid-area:cover}
+.verdict .v-head{grid-area:head}
+.verdict .v-stats{grid-area:stats}
+.verdict .v-bars{grid-area:bars}
+.verdict .v-drivers{grid-area:drivers}
+.frame{position:relative;border-radius:10px;overflow:hidden;aspect-ratio:var(--video-ar,9/16);background:var(--off);border:1px solid var(--line)}
 .strip .frame,.seg .frame{aspect-ratio:9/16;border-radius:6px}
 .ts{position:absolute;left:10px;top:10px;background:#000;color:#fff;font:700 12px "Red Hat Display",Arial,sans-serif;padding:3px 8px;border-radius:3px;font-variant-numeric:tabular-nums}
 .pin{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:var(--blue);color:#000;font:700 14px "Red Hat Display",Arial,sans-serif;display:grid;place-items:center;border:2px solid #000;cursor:pointer}
@@ -92,11 +98,25 @@ ol.notes .n{width:26px;height:26px;border-radius:50%;background:var(--blue);colo
 .ctrl button.ghost{background:transparent;color:var(--ink)}
 .ctrl button:disabled{opacity:.3;cursor:default}
 .wm{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap}
-@media(max-width:820px){.sl{grid-template-columns:minmax(0,1fr)}.sl>.frame,.sl>.fwrap{max-width:420px}.strip{grid-template-columns:repeat(3,minmax(0,1fr))}.seg{grid-template-columns:48px minmax(0,1fr)}.seg .frame{grid-row:1/span 3}.seg time{grid-column:2}.seg>div:not(.frame){grid-column:2}.row{grid-template-columns:minmax(0,1fr) auto}.row em{grid-column:2}.row span{grid-column:1/-1;grid-row:2}}
-@media(max-width:600px){nav button{padding:8px 10px;font-size:13px}nav button em{display:none}.wm .long{display:none}.bar{grid-template-columns:7.5em minmax(0,1fr) 2.2em}}
+@media(max-width:820px){.sl{grid-template-columns:minmax(0,1fr)}.sl>.frame,.sl>.fwrap,.verdict .v-cover{max-width:420px}.verdict.sl{grid-template-areas:"cover" "head" "stats" "bars" "drivers";justify-items:start}.strip{grid-template-columns:repeat(3,minmax(0,1fr))}.seg{grid-template-columns:48px minmax(0,1fr)}.seg .frame{grid-row:1/span 3}.seg time{grid-column:2}.seg>div:not(.frame){grid-column:2}.row{grid-template-columns:minmax(0,1fr) auto}.row em{grid-column:2}.row span{grid-column:1/-1;grid-row:2}}
+@media(max-width:640px){
+.frame.hero{max-height:38vh;width:min(100%,calc(38vh * var(--video-ar-w,9) / var(--video-ar-h,16)));margin-inline:auto}
+.verdict.sl{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;grid-template-areas:"head" "stats" "cover" "bars" "drivers";justify-items:stretch}
+.verdict .v-cover{grid-area:cover;max-width:none;justify-self:center}
+.verdict .v-head{grid-area:head}
+.verdict .v-stats{grid-area:stats;margin-bottom:0;width:100%;grid-template-columns:repeat(3,minmax(0,1fr))}
+.verdict .v-bars{grid-area:bars;width:100%}
+.verdict .v-drivers{grid-area:drivers;margin-top:0;width:100%}
+.verdict h2{font-size:23px;letter-spacing:-.01em;line-height:1.25;margin-bottom:8px}
+.verdict .lead{display:none}
+.stat{padding:12px 8px}
+.stat strong{font-size:18px}
+.bar{grid-template-columns:7em minmax(0,1fr) 2em;gap:8px;width:100%}
+}
+@media(max-width:600px){nav button{padding:8px 10px;font-size:13px}nav button em{display:none}.wm .long{display:none}}
 </style>
 </head>
-<body>
+<body style="--video-ar: {{ video_aspect }}; --video-ar-w: {{ report.post.width or 9 }}; --video-ar-h: {{ report.post.height or 16 }}">
 <header><div class="wrap">
   <div class="top">
     <div>
@@ -115,32 +135,32 @@ ol.notes .n{width:26px;height:26px;border-radius:50%;background:var(--blue);colo
 <div class="deck" id="deck" tabindex="0" aria-label="Breakdown slides">
 
 <section class="slide" data-name="Verdict">
-  <div class="sl">
-    <div class="frame"><img alt="Cover frame" src="{{ frame_map[report.key_frame.image] }}"><span class="ts">Cover</span></div>
-    <div>
+  <div class="sl verdict">
+    <div class="frame hero v-cover"><img alt="Cover frame" src="{{ frame_map[report.key_frame.image] }}"><span class="ts">Cover</span></div>
+    <div class="v-head">
       <div class="kick"><b>01</b><span class="lab">Verdict</span><span class="tag real">our read</span></div>
       <h2>{{ report.verdict.headline }}</h2>
       <p class="lead">Measured public metrics on top. The score bars and likely drivers are our read from the frames, transcript and rubric.</p>
-      <div class="stats">
-        <div class="stat"><strong>{{ fmt_int(report.metrics.views) }}</strong><small>Views</small></div>
-        <div class="stat"><strong>{{ fmt_pct(report.metrics.engagement_rate) }}</strong><small>Engagement rate</small></div>
-        <div class="stat"><strong>{{ fmt_vs_median(report.metrics.vs_median_pct) }}</strong><small>vs account median</small></div>
+    </div>
+    <div class="stats v-stats">
+      <div class="stat"><strong>{{ fmt_int(report.metrics.views) }}</strong><small>Views</small></div>
+      <div class="stat"><strong>{{ fmt_pct(report.metrics.engagement_rate) }}</strong><small>Engagement rate</small></div>
+      <div class="stat"><strong>{{ fmt_vs_median(report.metrics.vs_median_pct) }}</strong><small>vs account median</small></div>
+    </div>
+    <div class="bars v-bars">
+      {% for score in report.verdict.scores %}
+      <div class="bar">
+        <span>{{ score.factor }}</span>
+        <div class="trk"><i class="{{ 'top' if loop.index0 == score_top_index else '' }}" style="width:{{ score.score * 10 }}%"></i></div>
+        <b>{{ score.score }}</b>
       </div>
-      <div class="bars">
-        {% for score in report.verdict.scores %}
-        <div class="bar">
-          <span>{{ score.factor }}</span>
-          <div class="trk"><i class="{{ 'top' if loop.index0 == score_top_index else '' }}" style="width:{{ score.score * 10 }}%"></i></div>
-          <b>{{ score.score }}</b>
-        </div>
-        {% endfor %}
-      </div>
-      <div class="rows" style="margin-top:18px">
-        {% for driver in report.verdict.drivers %}
-        <div class="row"><b>Likely driver {{ loop.index }}</b><span>{{ driver }}</span><em class="y">Our read</em></div>
-        {% endfor %}
-        <div class="row"><b>Ad read</b><span>{{ "Ad" if report.verdict.is_ad else "Organic post" }}</span><em class="y">Our read</em></div>
-      </div>
+      {% endfor %}
+    </div>
+    <div class="rows v-drivers" style="margin-top:18px">
+      {% for driver in report.verdict.drivers %}
+      <div class="row"><b>Likely driver {{ loop.index }}</b><span>{{ driver }}</span><em class="y">Our read</em></div>
+      {% endfor %}
+      <div class="row"><b>Ad read</b><span>{{ "Ad" if report.verdict.is_ad else "Organic post" }}</span><em class="y">Our read</em></div>
     </div>
   </div>
 </section>
@@ -264,7 +284,7 @@ ol.notes .n{width:26px;height:26px;border-radius:50%;background:var(--blue);colo
 
 <section class="slide" data-name="Key frame">
   <div class="sl">
-    <div class="frame" id="kf">
+    <div class="frame hero" id="kf">
       <img alt="Key frame" src="{{ frame_map[report.key_frame.image] }}">
       <span class="ts">{{ fmt_time(report.key_frame.t) }}</span>
       {% for pin in display_pins %}

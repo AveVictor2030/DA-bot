@@ -70,6 +70,8 @@ class Post(BaseModel):
     caption: str | None = None
     duration_s: float
     analyzed_s: float
+    width: int | None = None
+    height: int | None = None
 
 
 class Metrics(BaseModel):

@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,17 +21,39 @@ POST = FetchedPost(video_path=Path("fixture.mp4"), source_url="fixture.mp4", cap
 
 
 class FakeMessages:
-    def __init__(self, output=None, stop_reason="end_turn", error=None):
+    def __init__(self, output=None, stop_reason="end_turn", error=None, raw_text=None):
         self.output = output
         self.stop_reason = stop_reason
         self.error = error
+        self.raw_text = raw_text
         self.calls = []
 
     def parse(self, **kwargs):
-        self.calls.append(kwargs)
+        self.calls.append(("parse", kwargs))
         if self.error is not None:
             raise self.error
         return SimpleNamespace(stop_reason=self.stop_reason, parsed_output=self.output)
+
+    def create(self, **kwargs):
+        self.calls.append(("create", kwargs))
+        if self.error is not None:
+            raise self.error
+        if self.raw_text is not None:
+            text = self.raw_text
+        elif self.output is not None:
+            payload = (
+                self.output.model_dump(mode="json")
+                if hasattr(self.output, "model_dump")
+                else self.output
+            )
+            text = json.dumps(payload)
+        else:
+            text = "{}"
+        return SimpleNamespace(
+            stop_reason=self.stop_reason,
+            content=[SimpleNamespace(text=text)],
+            usage=SimpleNamespace(input_tokens=1, output_tokens=1),
+        )
 
 
 class FakeClaude:
@@ -135,7 +158,9 @@ def run(rubric, extracted, measured, proposals, data=None, **fake):
         rubric,
         proposals,
     )
-    return judged, client.messages.calls[0]
+    create_calls = [c for c in client.messages.calls if c[0] == "create"]
+    assert create_calls, "expected messages.create to be the primary path"
+    return judged, create_calls[0][1]
 
 
 def test_analyze_returns_a_valid_judged_block(rubric, extracted, measured, proposals):
@@ -278,12 +303,8 @@ def test_refusal_and_max_tokens_fail_the_stage(rubric, extracted, measured, prop
 
 
 def test_truncated_output_fails_the_stage(rubric, extracted, measured, proposals):
-    try:
-        AnalysisOutput.model_validate_json('{"headline": "cut off')
-    except Exception as exc:  # the SDK raises this when the reply JSON is incomplete
-        error = exc
-    client = FakeClaude(error=error)
-    with pytest.raises(AnalysisError, match="did not match"):
+    client = FakeClaude(raw_text='{"headline": "cut off')
+    with pytest.raises(AnalysisError, match="invalid JSON|did not match|no JSON"):
         analyze(
             client,
             "claude-opus-5-5",
@@ -296,11 +317,35 @@ def test_truncated_output_fails_the_stage(rubric, extracted, measured, proposals
         )
 
 
+def test_json_wrapped_in_code_fence(rubric, extracted, measured, proposals):
+    payload = output_dict(rubric)
+    fenced = "```json\n" + json.dumps(payload) + "\n```"
+    client = FakeClaude(raw_text=fenced)
+    judged = analyze(
+        client,
+        "claude-opus-5-5",
+        extracted.frames,
+        measured,
+        Transcript(),
+        POST,
+        rubric,
+        proposals,
+    )
+    assert judged.verdict.headline == payload["headline"]
+
+
+def test_headline_trimmed_to_14_words(rubric, extracted, measured, proposals):
+    data = output_dict(rubric)
+    data["headline"] = " ".join(f"word{i}" for i in range(1, 20))
+    judged, _ = run(rubric, extracted, measured, proposals, data)
+    assert len(judged.verdict.headline.split()) == 14
+
+
 def test_request_shape(rubric, extracted, measured, proposals):
     _, call = run(rubric, extracted, measured, proposals)
     assert call["model"] == "claude-opus-5-5"
     assert call["max_tokens"] == MAX_TOKENS == 16000
-    assert call["output_format"] is AnalysisOutput
+    assert "output_format" not in call
     for forbidden in ("temperature", "tool_choice", "tools"):
         assert forbidden not in call
     assert [m["role"] for m in call["messages"]] == ["user"]
@@ -316,6 +361,8 @@ def test_request_shape(rubric, extracted, measured, proposals):
     assert "vs_median_pct is a fraction" in intro
     assert "No speech detected." in intro
     assert "0.00–3.00 s: no speech in the first 3 s" in intro
+    assert content[-1]["type"] == "text"
+    assert "Return one JSON object" in content[-1]["text"]
 
 
 def test_system_prompt_fills_every_rubric_list(rubric):

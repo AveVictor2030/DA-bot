@@ -53,10 +53,10 @@ class _FakeActor:
         self._client = client
         self.actor_id = actor_id
 
-    def call(self, run_input=None):
+    def call(self, run_input=None, **kwargs):
         idx = self._client._n
         self._client._n += 1
-        self._client.calls.append((self.actor_id, run_input or {}))
+        self._client.calls.append((self.actor_id, run_input or {}, kwargs))
         if idx in self._client._errors:
             raise self._client._errors[idx]
         items = self._client._responses[idx] if idx < len(self._client._responses) else []

@@ -26,3 +26,46 @@ jobs:
           ruff format --check .
       - name: Pytest
         run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: reel-breakdown
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install package (fixture builder)
+        run: pip install -e ".[dev]"
+      - name: Build fixture and fake analysis
+        run: python scripts/ci_fixture.py "$RUNNER_TEMP/reelscan-ci"
+      - name: Docker build
+        run: docker build -t reelscan:ci .
+      - name: Healthz
+        run: |
+          docker run -d --name reelscan-ci -p 8000:8000 \
+            -e DATA_DIR=/data \
+            -e TRUST_PROXY=true \
+            reelscan:ci
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/healthz | grep -q ok; then
+              echo "healthz ok"
+              break
+            fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:8000/healthz
+          docker stop reelscan-ci
+          docker rm reelscan-ci
+      - name: Analyze with packaged rubric
+        run: |
+          docker run --rm \
+            -v "$RUNNER_TEMP/reelscan-ci:/work" \
+            -e DATA_DIR=/tmp/data \
+            reelscan:ci \
+            reelscan analyze /work/fixture.mp4 --out /work/out --fake-analysis /work/fake-analysis.json
+          test -f "$RUNNER_TEMP/reelscan-ci/out/report.html"

@@ -77,3 +77,21 @@ def test_tied_top_score_and_edge_pins(extracted, rubric):
     assert "left:4.0%" in html and "top:96.0%" in html
     assert "white-space:nowrap" in html
     assert 'href="https://www.dreamaspect.co/"' in html
+
+
+def test_close_pins_are_spread_apart(extracted, rubric):
+    from reelscan.report.render import _spread_pins
+
+    report = build_report(rubric, extracted)
+    clustered = [
+        report.key_frame.pins[0].model_copy(update={"x_pct": 50.0, "y_pct": 50.0}),
+        report.key_frame.pins[1].model_copy(update={"x_pct": 51.0, "y_pct": 50.5}),
+        report.key_frame.pins[2].model_copy(update={"x_pct": 50.5, "y_pct": 49.5}),
+        *report.key_frame.pins[3:],
+    ]
+    spread = _spread_pins(clustered)
+    for i, a in enumerate(spread):
+        for b in spread[i + 1 :]:
+            dx = a.x_pct - b.x_pct
+            dy = a.y_pct - b.y_pct
+            assert (dx * dx + dy * dy) ** 0.5 >= 9.0 - 1e-6
