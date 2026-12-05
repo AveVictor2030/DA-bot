@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Inspiration list · Dream Aspect</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+@font-face{font-family:Nohemi;src:url("https://cdn.prod.website-files.com/68555b58d40990d30c2c4e53/6855a001be1706631b79e1a7_Nohemi-Medium.woff2") format("woff2");font-weight:500;font-style:normal;font-display:swap}
+:root{--bg:#fff;--ink:#000;--off:#fafafa;--line:#d9d9d9;--mut:#555}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Display",Arial,sans-serif}
+main{max-width:960px;margin:0 auto;padding:40px 20px 80px}
+.brand{font:500 14px/1 Nohemi,"Red Hat Display",Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;margin:0 0 20px}
+h1{font:500 clamp(1.75rem,4vw,2.4rem)/1.05 Nohemi,"Red Hat Display",Arial,sans-serif;letter-spacing:-.03em;margin:0 0 10px}
+.lead{color:var(--mut);margin:0 0 28px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:16px}
+.card{border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--off);text-decoration:none;color:inherit;display:block}
+.card .cover{aspect-ratio:9/16;background:var(--off);display:grid;place-items:center}
+.card img{width:100%;height:100%;object-fit:cover;display:block}
+.card .meta{padding:10px 12px;font-size:13px}
+.card .meta strong{display:block;margin-bottom:4px}
+.fail{color:var(--mut)}
+.empty{color:var(--mut)}
+</style>
+</head>
+<body>
+<main>
+  <p class="brand">Dream Aspect</p>
+  <h1>Your inspiration list</h1>
+  <p class="lead">Links you dropped, including ones that did not finish analysis.</p>
+  {% if not entries %}
+  <p class="empty">No entries yet.</p>
+  {% else %}
+  <div class="grid">
+    {% for item in entries %}
+      {% if item.report_id %}
+      <a class="card" href="/r/{{ item.report_id }}">
+      {% else %}
+      <div class="card">
+      {% endif %}
+        <div class="cover">
+          {% if item.cover_path %}
+          <img alt="" src="/covers/{{ item.cover_name }}">
+          {% else %}
+          <span class="fail">No cover</span>
+          {% endif %}
+        </div>
+        <div class="meta">
+          <strong>{{ item.account or "Instagram" }}</strong>
+          {% if item.status == "failed" %}<span class="fail">Analysis failed</span>
+          {% elif item.status == "done" %}<span>Report ready</span>
+          {% else %}<span>{{ item.status }}</span>{% endif %}
+        </div>
+      {% if item.report_id %}</a>{% else %}</div>{% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
+</main>
+</body>
+</html>

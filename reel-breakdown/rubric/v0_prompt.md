@@ -32,7 +32,7 @@ Anchors: 1–3 is a clear weakness that likely costs views; 4–6 is average for
 
 # Verdict
 
-- `headline`: one line, the main finding.
+- `headline`: one line, the main finding; at most 14 words.
 - `drivers`: exactly 3. The things most likely responsible for how the video performed. Tie each to a factor and a timestamp. Say "likely", never claim proven cause.
 - `is_ad`: true if the video is an ad (a paid label, a product-and-price focus, a sales close), else false.
 

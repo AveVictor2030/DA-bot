@@ -269,6 +269,37 @@ class JobStore:
             ).fetchone()
         return _inspo_from_row(row) if row else None
 
+    def get_lead_by_token(self, list_token: str) -> str | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT email FROM leads WHERE list_token = ?",
+                (list_token,),
+            ).fetchone()
+        return row["email"] if row else None
+
+    def get_list_token(self, email: str) -> str | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT list_token FROM leads WHERE email = ?",
+                (email,),
+            ).fetchone()
+        return row["list_token"] if row else None
+
+    def list_inspo_for_email(self, email: str) -> list[Inspo]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM inspo WHERE email = ? ORDER BY submitted_at DESC",
+                (email,),
+            ).fetchall()
+        return [_inspo_from_row(row) for row in rows]
+
+    def list_all_inspo(self) -> list[Inspo]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM inspo ORDER BY email ASC, submitted_at DESC"
+            ).fetchall()
+        return [_inspo_from_row(row) for row in rows]
+
     def list_queued(self) -> list[str]:
         with self._lock:
             rows = self._conn.execute(

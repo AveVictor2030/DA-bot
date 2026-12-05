@@ -14,6 +14,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from reelscan.config import RUBRIC_DIR, Settings
+from reelscan.formatters import measured_for_prompt
 from reelscan.models import (
     Body,
     BodyPart,
@@ -210,7 +211,7 @@ def user_content(
     lines += [
         "",
         "Measured (copy these exactly; do not re-estimate):",
-        json.dumps(measured.model_dump(mode="json"), indent=2),
+        json.dumps(measured_for_prompt(measured), indent=2),
         "vs_median_pct is a fraction: 2.0 means three times the account median, -0.5 means half.",
         "",
         "Transcript:",
@@ -363,9 +364,13 @@ def normalize(
     drivers = out.drivers[:3]
     tests = out.tests[:3]
     pins = out.key_frame.pins[:6]
+    headline = " ".join(out.headline.split())
+    words = headline.split()
+    if len(words) > 14:
+        headline = " ".join(words[:14])
     try:
         return Judged(
-            verdict=Verdict(headline=out.headline, drivers=drivers, scores=scores, is_ad=out.is_ad),
+            verdict=Verdict(headline=headline, drivers=drivers, scores=scores, is_ad=out.is_ad),
             hook=Hook(
                 type=_one_of(out.hook.type, rubric["hook_types"], "hook type"),
                 read=out.hook.read,
@@ -418,11 +423,6 @@ def normalize(
         raise AnalysisError(f"model output does not fit the report: {exc}") from exc
 
 
-def _grammar_too_large(exc: BaseException) -> bool:
-    text = str(exc).lower()
-    return "compiled grammar is too large" in text or "schema is too complex" in text
-
-
 def _content_text(response: Any) -> str:
     parts: list[str] = []
     for block in getattr(response, "content", []) or []:
@@ -464,7 +464,7 @@ def _analyze_via_json(
     rubric: dict[str, Any],
     proposals: list[RiskProposal],
 ) -> Judged:
-    """Fallback when structured-output grammar compilation rejects the schema."""
+    """Primary analysis path: JSON reply, then Pydantic validate + normalize."""
     create = getattr(client.messages, "create", None)
     if create is None:
         raise AnalysisError("structured outputs unavailable and JSON fallback is not supported")
@@ -509,32 +509,6 @@ def analyze(
     rubric: dict[str, Any],
     proposals: list[RiskProposal],
 ) -> Judged:
-    try:
-        response = client.messages.parse(
-            model=model,
-            max_tokens=MAX_TOKENS,
-            system=system_prompt(rubric),
-            messages=[
-                {
-                    "role": "user",
-                    "content": user_content(frames, measured, transcript, post, proposals),
-                }
-            ],
-            output_format=AnalysisOutput,
-        )
-    except ValidationError as exc:
-        raise AnalysisError("model output did not match the schema (truncated or refused)") from exc
-    except Exception as exc:
-        if _grammar_too_large(exc):
-            return _analyze_via_json(
-                client, model, frames, measured, transcript, post, rubric, proposals
-            )
-        raise AnalysisError(f"analysis request failed: {exc}") from exc
-    if response.stop_reason == "refusal":
-        raise AnalysisError("the model refused to analyze this video")
-    if response.stop_reason == "max_tokens":
-        raise AnalysisError(f"the analysis hit the {MAX_TOKENS}-token limit before finishing")
-    parsed = response.parsed_output
-    if parsed is None:
-        raise AnalysisError("the model returned no structured output")
-    return normalize(parsed, frames, measured, proposals, rubric)
+    # JSON path is primary: AnalysisOutput is too large for Anthropic structured-output
+    # grammar compilation ("compiled grammar is too large").
+    return _analyze_via_json(client, model, frames, measured, transcript, post, rubric, proposals)

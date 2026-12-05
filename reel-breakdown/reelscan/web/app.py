@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, EmailStr, Field
 
@@ -73,6 +75,7 @@ def create_app(
     fake_analysis_path: Path | None = None,
     workers: int | None = None,
     db_path: Path | None = None,
+    email_client=None,
 ) -> FastAPI:
     settings = settings or Settings()
     settings.data_dir.mkdir(parents=True, exist_ok=True)
@@ -95,8 +98,33 @@ def create_app(
         client=client,
         fake_analysis_path=fake_analysis_path,
         workers=workers,
+        email_client=email_client,
     )
     templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+
+    def _inspo_view(entries):
+        rows = []
+        for item in entries:
+            cover_name = Path(item.cover_path).name if item.cover_path else None
+            rows.append(
+                {
+                    "email": item.email,
+                    "url": item.url,
+                    "account": item.account,
+                    "status": item.status,
+                    "submitted_at": item.submitted_at,
+                    "report_id": item.report_id,
+                    "cover_path": item.cover_path,
+                    "cover_name": cover_name,
+                }
+            )
+        return rows
+
+    def _require_admin(token: str | None) -> None:
+        if not settings.admin_token:
+            raise HTTPException(status_code=403, detail="admin is not configured")
+        if not token or token != settings.admin_token:
+            raise HTTPException(status_code=401, detail="unauthorized")
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -208,5 +236,61 @@ def create_app(
         if not path.is_file():
             raise HTTPException(status_code=404, detail="report not found")
         return FileResponse(path, media_type="text/html; charset=utf-8")
+
+    @app.get("/covers/{name}")
+    def get_cover(name: str) -> FileResponse:
+        if "/" in name or name.startswith("."):
+            raise HTTPException(status_code=404, detail="not found")
+        path = (settings.data_dir / "covers" / name).resolve()
+        root = (settings.data_dir / "covers").resolve()
+        if not str(path).startswith(str(root)) or not path.is_file():
+            raise HTTPException(status_code=404, detail="not found")
+        return FileResponse(path, media_type="image/jpeg")
+
+    @app.get("/inspo/{list_token}", response_class=HTMLResponse)
+    def inspo_list(request: Request, list_token: str) -> HTMLResponse:
+        email = store.get_lead_by_token(list_token)
+        if email is None:
+            raise HTTPException(status_code=404, detail="list not found")
+        entries = _inspo_view(store.list_inspo_for_email(email))
+        return templates.TemplateResponse(
+            request, "inspo.html", {"entries": entries, "email": email}
+        )
+
+    @app.get("/admin/inspo", response_class=HTMLResponse)
+    def admin_inspo(
+        request: Request, token: Annotated[str | None, Query()] = None
+    ) -> HTMLResponse:
+        _require_admin(token)
+        entries = _inspo_view(store.list_all_inspo())
+        return templates.TemplateResponse(
+            request, "admin_inspo.html", {"entries": entries, "token": token}
+        )
+
+    @app.get("/admin/inspo.csv")
+    def admin_inspo_csv(token: Annotated[str | None, Query()] = None) -> Response:
+        _require_admin(token)
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(
+            ["email", "url", "account", "status", "submitted_at", "report_id", "cover_path"]
+        )
+        for item in store.list_all_inspo():
+            writer.writerow(
+                [
+                    item.email,
+                    item.url,
+                    item.account or "",
+                    item.status,
+                    item.submitted_at,
+                    item.report_id or "",
+                    item.cover_path or "",
+                ]
+            )
+        return PlainTextResponse(
+            buf.getvalue(),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="inspo.csv"'},
+        )
 
     return app

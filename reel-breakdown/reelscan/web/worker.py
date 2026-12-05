@@ -13,6 +13,7 @@ from reelscan.pipeline.run import run
 from reelscan.providers.base import FetchError, VideoSource
 from reelscan.providers.localfile import LocalFile
 from reelscan.report.render import load_report_json
+from reelscan.web.emailer import make_email_client, public_base, send_report_email
 from reelscan.web.jobs import JobStore
 
 log = logging.getLogger(__name__)
@@ -32,6 +33,7 @@ class WorkerPool:
         client=None,
         fake_analysis_path: Path | None = None,
         workers: int | None = None,
+        email_client=None,
     ):
         self.store = store
         self.settings = settings
@@ -40,6 +42,9 @@ class WorkerPool:
         self.client = client
         self.fake_analysis_path = fake_analysis_path
         self.workers = settings.workers if workers is None else workers
+        self.email_client = (
+            email_client if email_client is not None else make_email_client(settings)
+        )
         self._queue: queue.Queue[str] = queue.Queue()
         self._threads: list[threading.Thread] = []
         self._started = False
@@ -135,6 +140,7 @@ class WorkerPool:
                 account=result.report.post.account,
                 caption=result.report.post.caption,
             )
+            self._email_report(job)
         except FetchError as exc:
             self.store.mark_failed(job_id, str(exc))
         except Exception:
@@ -144,6 +150,19 @@ class WorkerPool:
             self._cleanup_path(video_path)
             if upload_path is not None and upload_path != video_path:
                 self._cleanup_path(upload_path)
+
+    def _email_report(self, job) -> None:
+        base = public_base(self.settings)
+        report_url = f"{base}/r/{job.report_id}"
+        token = self.store.get_list_token(job.email)
+        inspo_url = f"{base}/inspo/{token}" if token else base
+        send_report_email(
+            self.email_client,
+            settings=self.settings,
+            email=job.email,
+            report_url=report_url,
+            inspo_url=inspo_url,
+        )
 
     def _save_cover(self, job_id: str, report_id: str, json_path: Path) -> Path | None:
         try:

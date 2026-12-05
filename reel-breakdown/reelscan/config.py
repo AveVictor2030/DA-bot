@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     apify_profile_actor: str | None = None
     data_dir: Path = Path("./data")
     base_url: str = "http://localhost:8000"
+    public_base_url: str | None = None
     cta_text: str = "Book a call"
     cta_url: str = "https://www.dreamaspect.co/"
     max_duration_s: float = 180.0

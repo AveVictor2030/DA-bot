@@ -22,5 +22,38 @@ cp .env.example .env   # then set ANTHROPIC_API_KEY / APIFY_TOKEN as needed
 
 ```bash
 .venv/bin/reelscan analyze path/to/video.mp4 --out out/
-.venv/bin/reelscan analyze path/to/video.mp4 --out out/ --fake-analysis tests/fixtures/fake-analysis.json
 ```
+
+## Docker
+
+```bash
+docker build -t reelscan .
+docker run --rm -p 8000:8000 \
+  -e ANTHROPIC_API_KEY \
+  -e APIFY_TOKEN \
+  -e DATA_DIR=/data \
+  -e TRUST_PROXY=true \
+  -v reelscan-data:/data \
+  reelscan
+curl -s http://127.0.0.1:8000/healthz
+```
+
+## Railway deploy
+
+Root directory for the service: **`reel-breakdown`**.
+
+Set these variables:
+
+| Variable | Notes |
+|---|---|
+| `ANTHROPIC_API_KEY` | required for analysis |
+| `APIFY_TOKEN` | required for Instagram URL fetch |
+| `DATA_DIR` | `/data` (attach a volume at `/data`) |
+| `TRUST_PROXY` | `true` |
+| `ADMIN_TOKEN` | protects `/admin/inspo` |
+| `CTA_URL` | report CTA link |
+| `PUBLIC_BASE_URL` | public https origin used in emails (e.g. `https://your-app.up.railway.app`) |
+| `RESEND_API_KEY` / `EMAIL_FROM` | optional; skip email if unset |
+| `PORT` | provided by Railway |
+
+The container listens on `$PORT` (default 8000).

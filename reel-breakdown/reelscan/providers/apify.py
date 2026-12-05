@@ -6,7 +6,7 @@ import logging
 import re
 import secrets
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -177,16 +177,25 @@ class ApifyInstagram:
             return None
         return str(getattr(value, "value", value)).upper()
 
-    def _run_actor(self, actor_id: str, run_input: dict[str, Any]) -> list[dict[str, Any]]:
+    def _run_actor(
+        self, actor_id: str, run_input: dict[str, Any], *, timeout_s: float
+    ) -> list[dict[str, Any]]:
         client = self._apify()
         try:
-            run = client.actor(actor_id).call(run_input=run_input)
+            run = client.actor(actor_id).call(
+                run_input=run_input,
+                timeout=timedelta(seconds=timeout_s),
+            )
         except FetchError:
             raise
         except Exception as exc:
             log.exception("apify actor %s failed", actor_id)
             message = str(exc).lower()
-            if "timeout" in message:
+            if (
+                isinstance(exc, TimeoutError)
+                or "timed out" in message
+                or "timeout awaiting" in message
+            ):
                 raise FetchError(
                     "Downloading this video timed out. Upload the file instead."
                 ) from exc
@@ -220,6 +229,7 @@ class ApifyInstagram:
                 "resultsType": "posts",
                 "resultsLimit": 1,
             },
+            timeout_s=120,
         )
         if not items:
             raise FetchError(
@@ -257,6 +267,7 @@ class ApifyInstagram:
                         "resultsType": "posts",
                         "resultsLimit": 12,
                     },
+                    timeout_s=60,
                 )
                 recent = map_profile_views(profile_items, limit=12)
             except Exception:

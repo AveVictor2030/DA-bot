@@ -7,6 +7,7 @@ from typing import Any
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from reelscan.config import Settings
+from reelscan.formatters import format_int, format_number, format_pct, format_vs_median
 from reelscan.models import BodyPart, Report
 
 TEMPLATE_DIR = Path(__file__).resolve().parent
@@ -48,19 +49,27 @@ def _fmt_range(start_s: float, end_s: float) -> str:
 
 
 def _fmt_int(value: int | None) -> str:
-    return "—" if value is None else f"{value:,}"
+    return format_int(value)
 
 
 def _fmt_pct(value: float | None) -> str:
-    return "—" if value is None else f"{value * 100:.1f}%"
+    return format_pct(value)
 
 
 def _fmt_vs_median(value: float | None) -> str:
-    return "—" if value is None else f"{value * 100:+.0f}%"
+    return format_vs_median(value)
 
 
 def _fmt_number(value: float | None) -> str:
-    return "—" if value is None else f"{value:.2f}".rstrip("0").rstrip(".")
+    return format_number(value)
+
+
+def _video_aspect(report: Report) -> str:
+    w = report.post.width or 0
+    h = report.post.height or 0
+    if w > 0 and h > 0:
+        return f"{w} / {h}"
+    return "9 / 16"
 
 
 def _part_colors(parts: list[BodyPart]) -> dict[str, str]:
@@ -152,6 +161,7 @@ def _context(report: Report, settings: Settings, frame_map: dict[str, str]) -> d
         "slide_total": 6,
         "score_top_index": score_top_index,
         "display_pins": display_pins,
+        "video_aspect": _video_aspect(report),
         "part_colors": colors,
         "body_share": bars,
         "body_part_widths": [
