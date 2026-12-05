@@ -48,6 +48,11 @@ class Inspo:
     status: str
 
 
+# Jobs started with the admin token run under this address: no lead, no inspo
+# row, no email, no rate limit. ".invalid" can never receive mail (RFC 2606).
+INTERNAL_EMAIL = "batch@reelscan.invalid"
+
+
 class RateLimitExceeded(Exception):
     """Too many jobs for this email or IP in the last 24 hours."""
 
@@ -154,7 +159,7 @@ class JobStore:
         source_kind: str,
         source_path: str | None,
         ip: str | None,
-        update_inspo_url: str,
+        update_inspo_url: str | None,
     ) -> str:
         job_id, report_id = self._new_ids()
         now = _now()
@@ -167,6 +172,9 @@ class JobStore:
             """,
             (job_id, report_id, email, url, source_kind, source_path, ip, now, now),
         )
+        if update_inspo_url is None:
+            self._conn.commit()
+            return job_id
         existing = self._conn.execute(
             "SELECT id FROM inspo WHERE email = ? AND url = ?",
             (email, update_inspo_url),
@@ -215,6 +223,21 @@ class JobStore:
                 source_path=source_path,
                 ip=ip,
                 update_inspo_url=url,
+            )
+        job = self.get_job(job_id)
+        assert job is not None
+        return job
+
+    def create_internal_job(self, *, url: str) -> Job:
+        """Admin batch job: skips the lead list, inspo list and rate limit."""
+        with self._lock:
+            job_id = self._insert_job_locked(
+                email=INTERNAL_EMAIL,
+                url=url,
+                source_kind="url",
+                source_path=None,
+                ip=None,
+                update_inspo_url=None,
             )
         job = self.get_job(job_id)
         assert job is not None

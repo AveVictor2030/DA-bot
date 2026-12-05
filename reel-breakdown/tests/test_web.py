@@ -401,3 +401,69 @@ def test_missing_source_user_facing_error(fake_json, tmp_path):
         final = _wait_status(client, res.json()["job_id"])
         assert final["status"] == "failed"
         assert final["error"] == "We could not download this video. Upload the file instead."
+
+
+def test_admin_batch_job_skips_limit_email_and_lists(fixture_video, fake_json, tmp_path):
+    settings = Settings(
+        _env_file=None, data_dir=tmp_path / "data", workers=1, admin_token="s3cret"
+    )
+
+    class Mailer:
+        def __init__(self):
+            self.sent = []
+
+        def send(self, **kwargs):
+            self.sent.append(kwargs)
+
+    mailer = Mailer()
+    app = create_app(
+        settings,
+        source=FixtureSource(fixture_video),
+        speech_model=EmptySpeech(),
+        fake_analysis_path=fake_json,
+        workers=1,
+        email_client=mailer,
+    )
+    url = "https://www.instagram.com/reel/AbCdEfGhIjK/"
+    with TestClient(app) as client:
+        assert client.post("/api/admin/jobs", json={"url": url}).status_code == 401
+        bad = {"X-Admin-Token": "nope"}
+        assert client.post("/api/admin/jobs", json={"url": url}, headers=bad).status_code == 401
+        auth = {"X-Admin-Token": "s3cret"}
+        ids = []
+        for _ in range(4):
+            res = client.post("/api/admin/jobs", json={"url": url}, headers=auth)
+            assert res.status_code == 202
+            ids.append(res.json()["job_id"])
+        final = _wait_status(client, ids[0])
+        assert final["status"] == "done"
+        for job_id in ids[1:]:
+            assert _wait_status(client, job_id)["status"] == "done"
+        report_id = final["report_url"].removeprefix("/r/")
+        assert client.get(f"/api/admin/reports/{report_id}.json").status_code == 401
+        res = client.get(f"/api/admin/reports/{report_id}.json", headers=auth)
+        assert res.status_code == 200
+        assert "rubric_version" in res.json()
+        missing = client.get("/api/admin/reports/nothere.json", headers=auth)
+        assert missing.status_code == 404
+        store = app.state.store
+        assert store.get_inspo_by_job(ids[0]) is None
+        assert store.list_all_inspo() == []
+    assert mailer.sent == []
+
+
+def test_admin_job_403_when_not_configured(fake_json, tmp_path):
+    app = create_app(
+        _settings(tmp_path),
+        source=BoomSource(),
+        speech_model=EmptySpeech(),
+        fake_analysis_path=fake_json,
+        workers=0,
+    )
+    with TestClient(app) as client:
+        res = client.post(
+            "/api/admin/jobs",
+            json={"url": "https://www.instagram.com/reel/AbCdEfGhIjK/"},
+            headers={"X-Admin-Token": "x"},
+        )
+        assert res.status_code == 403

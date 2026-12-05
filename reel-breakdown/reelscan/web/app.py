@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, EmailStr, Field
@@ -25,6 +25,10 @@ TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 ALLOWED_SUFFIXES = {".mp4", ".mov"}
 CHUNK_SIZE = 1024 * 1024
+
+
+class AdminJobCreate(BaseModel):
+    url: str = Field(min_length=8, max_length=500)
 
 
 class JobCreate(BaseModel):
@@ -171,6 +175,35 @@ def create_app(
             raise HTTPException(status_code=429, detail=str(exc)) from exc
         pool.enqueue(job.id)
         return JSONResponse({"job_id": job.id}, status_code=202)
+
+    # Batch runs by Dream Aspect (header X-Admin-Token). Same analysis, but no
+    # rate limit, no email, and nothing added to the lead or inspo lists.
+    @app.post("/api/admin/jobs", status_code=202)
+    def create_admin_job(
+        body: AdminJobCreate,
+        x_admin_token: Annotated[str | None, Header()] = None,
+    ) -> JSONResponse:
+        _require_admin(x_admin_token)
+        try:
+            url = normalize_instagram_url(body.url)
+        except FetchError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        job = store.create_internal_job(url=url)
+        pool.enqueue(job.id)
+        return JSONResponse({"job_id": job.id}, status_code=202)
+
+    @app.get("/api/admin/reports/{report_id}.json")
+    def get_report_json(
+        report_id: str,
+        x_admin_token: Annotated[str | None, Header()] = None,
+    ) -> FileResponse:
+        _require_admin(x_admin_token)
+        if not report_id.replace("-", "").replace("_", "").isalnum():
+            raise HTTPException(status_code=404, detail="report not found")
+        path = settings.data_dir / "reports" / f"{report_id}.json"
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="report not found")
+        return FileResponse(path, media_type="application/json")
 
     @app.post("/api/jobs/upload", status_code=202)
     async def upload_job(
