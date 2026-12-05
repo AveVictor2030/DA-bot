@@ -9,3 +9,7 @@ __pycache__/
 
 # phone screenshot intermediates
 docs/manual-checks/**/_work/
+
+build/
+*.egg-info/
+dist/
