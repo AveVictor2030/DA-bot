@@ -1,0 +1,15 @@
+{
+  "id": "123",
+  "type": "Video",
+  "productType": "clips",
+  "shortCode": "Df9zO_lAJ6P",
+  "url": "https://www.instagram.com/reel/Df9zO_lAJ6P/",
+  "caption": "Sample public reel caption",
+  "timestamp": "2024-06-01T12:00:00.000Z",
+  "ownerUsername": "demo_creator",
+  "videoUrl": "https://cdn.example.test/demo.mp4",
+  "videoViewCount": 12500,
+  "videoPlayCount": 12500,
+  "likesCount": 840,
+  "commentsCount": 42
+}

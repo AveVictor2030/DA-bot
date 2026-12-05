@@ -45,10 +45,8 @@ button{min-height:44px;padding:0 18px;border:1px solid var(--ink);border-radius:
   </ol>
   <div class="err" id="err" role="alert"></div>
   <div class="fallback" id="fallback">
-    <p>Upload the video file instead (mp4 or mov, up to 200 MB).</p>
+    <p>Upload the video file instead (mp4 or mov, up to 200 MB). This continues your original submission.</p>
     <form id="up">
-      <label for="email">Email</label>
-      <input id="email" name="email" type="email" required>
       <label for="file">Video file</label>
       <input id="file" name="file" type="file" accept=".mp4,.mov,video/mp4,video/quicktime" required>
       <button type="submit">Upload and try again</button>
@@ -115,7 +113,7 @@ tick();
 document.getElementById('up').addEventListener('submit',async e=>{
   e.preventDefault();
   const fd=new FormData();
-  fd.append('email',document.getElementById('email').value.trim());
+  fd.append('retry_of',jobId);
   fd.append('file',document.getElementById('file').files[0]);
   const res=await fetch('/api/jobs/upload',{method:'POST',body:fd});
   const data=await res.json().catch(()=>({}));

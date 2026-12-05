@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import re
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
@@ -13,18 +13,16 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, EmailStr, Field
 
 from reelscan.config import Settings
-from reelscan.providers.base import VideoSource
+from reelscan.providers.apify import ApifyInstagram, normalize_instagram_url
+from reelscan.providers.base import FetchError, VideoSource
 from reelscan.web.db import connect, init_db
-from reelscan.web.jobs import JobStore, RateLimitExceeded
+from reelscan.web.jobs import JobNotFound, JobStore, RateLimitExceeded
 from reelscan.web.worker import WorkerPool
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
-INSTAGRAM_URL = re.compile(
-    r"^https?://(www\.)?instagram\.com/(reel|p|tv)/[A-Za-z0-9_-]+/?(\?.*)?$",
-    re.IGNORECASE,
-)
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 ALLOWED_SUFFIXES = {".mp4", ".mov"}
+CHUNK_SIZE = 1024 * 1024
 
 
 class JobCreate(BaseModel):
@@ -32,13 +30,38 @@ class JobCreate(BaseModel):
     email: EmailStr
 
 
-def _client_ip(request: Request) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip() or None
+def _client_ip(request: Request, settings: Settings) -> str | None:
+    if settings.trust_proxy:
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            return forwarded.split(",")[0].strip() or None
     if request.client:
         return request.client.host
     return None
+
+
+async def _stream_upload(file: UploadFile, dest: Path) -> int:
+    size = 0
+    try:
+        with dest.open("wb") as out:
+            while True:
+                chunk = await file.read(CHUNK_SIZE)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="file must be 200 MB or smaller")
+                out.write(chunk)
+    except HTTPException:
+        dest.unlink(missing_ok=True)
+        raise
+    except Exception:
+        dest.unlink(missing_ok=True)
+        raise
+    if size == 0:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(status_code=422, detail="empty upload")
+    return size
 
 
 def create_app(
@@ -56,6 +79,10 @@ def create_app(
     (settings.data_dir / "reports").mkdir(parents=True, exist_ok=True)
     (settings.data_dir / "uploads").mkdir(parents=True, exist_ok=True)
     (settings.data_dir / "covers").mkdir(parents=True, exist_ok=True)
+    (settings.data_dir / "downloads").mkdir(parents=True, exist_ok=True)
+
+    if source is None and settings.apify_token:
+        source = ApifyInstagram(settings, download_dir=settings.data_dir / "downloads")
 
     conn = connect(db_path or (settings.data_dir / "reelscan.sqlite3"))
     init_db(conn)
@@ -99,14 +126,12 @@ def create_app(
 
     @app.post("/api/jobs", status_code=202)
     def create_job(body: JobCreate, request: Request) -> JSONResponse:
-        url = body.url.strip()
-        if not INSTAGRAM_URL.match(url):
-            raise HTTPException(
-                status_code=422,
-                detail="url must be a public Instagram /reel/, /p/ or /tv/ link",
-            )
+        try:
+            url = normalize_instagram_url(body.url)
+        except FetchError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         email = str(body.email).lower()
-        ip = _client_ip(request)
+        ip = _client_ip(request, settings)
         try:
             job = store.create_job(email=email, url=url, source_kind="url", source_path=None, ip=ip)
         except RateLimitExceeded as exc:
@@ -117,29 +142,46 @@ def create_app(
     @app.post("/api/jobs/upload", status_code=202)
     async def upload_job(
         request: Request,
-        email: Annotated[EmailStr, Form()],
         file: Annotated[UploadFile, File()],
+        email: Annotated[EmailStr | None, Form()] = None,
+        retry_of: Annotated[str | None, Form()] = None,
     ) -> JSONResponse:
-        email_s = str(email).lower()
         name = file.filename or "upload.mp4"
         suffix = Path(name).suffix.lower()
         if suffix not in ALLOWED_SUFFIXES:
             raise HTTPException(status_code=422, detail="file must be an mp4 or mov")
-        data = await file.read()
-        if not data:
-            raise HTTPException(status_code=422, detail="empty upload")
-        if len(data) > MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=422, detail="file must be 200 MB or smaller")
-        ip = _client_ip(request)
-        url = f"upload:{name}"
+        ip = _client_ip(request, settings)
+        pending = settings.data_dir / "uploads" / f"pending-{secrets.token_urlsafe(8)}{suffix}"
+
+        await _stream_upload(file, pending)
+
         try:
-            job = store.create_job(
-                email=email_s, url=url, source_kind="upload", source_path=None, ip=ip
-            )
+            if retry_of:
+                job = store.create_retry_upload(original_job_id=retry_of, source_path=None, ip=ip)
+            else:
+                if email is None:
+                    pending.unlink(missing_ok=True)
+                    raise HTTPException(status_code=422, detail="email is required")
+                email_s = str(email).lower()
+                job = store.create_job(
+                    email=email_s,
+                    url=f"upload:{name}",
+                    source_kind="upload",
+                    source_path=None,
+                    ip=ip,
+                )
+        except JobNotFound as exc:
+            pending.unlink(missing_ok=True)
+            raise HTTPException(status_code=404, detail="original job not found") from exc
         except RateLimitExceeded as exc:
+            pending.unlink(missing_ok=True)
             raise HTTPException(status_code=429, detail=str(exc)) from exc
+        except Exception:
+            pending.unlink(missing_ok=True)
+            raise
+
         dest = settings.data_dir / "uploads" / f"{job.id}{suffix}"
-        dest.write_bytes(data)
+        pending.replace(dest)
         store.set_source_path(job.id, dest)
         pool.enqueue(job.id)
         return JSONResponse({"job_id": job.id}, status_code=202)
@@ -168,10 +210,3 @@ def create_app(
         return FileResponse(path, media_type="text/html; charset=utf-8")
 
     return app
-
-
-def __getattr__(name: str):
-    """Lazy default app for `uvicorn reelscan.web.app:app`."""
-    if name == "app":
-        return create_app()
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -28,6 +28,7 @@ class RunResult:
     report: Report
     json_path: Path
     html_path: Path
+    video_path: Path | None = None
 
 
 def _emit(progress: ProgressCallback | None, stage: StageName, value: float) -> None:
@@ -168,4 +169,9 @@ def run(
             report, _frame_map(extracted.frames), out_dir, settings, stem=stem
         )
         _emit(progress, "rendering", 1.0)
-    return RunResult(report=report, json_path=json_path, html_path=html_path)
+    return RunResult(
+        report=report,
+        json_path=json_path,
+        html_path=html_path,
+        video_path=fetched.video_path,
+    )

@@ -17,6 +17,9 @@ from reelscan.web.jobs import JobStore
 
 log = logging.getLogger(__name__)
 
+USER_ANALYSIS_ERROR = "We could not analyze this video. Please try again or upload the file."
+USER_FETCH_ERROR = "We could not download this video. Upload the file instead."
+
 
 class WorkerPool:
     def __init__(
@@ -69,11 +72,32 @@ class WorkerPool:
             finally:
                 self._queue.task_done()
 
+    def _managed_roots(self) -> list[Path]:
+        return [
+            (self.settings.data_dir / "uploads").resolve(),
+            (self.settings.data_dir / "downloads").resolve(),
+        ]
+
+    def _cleanup_path(self, path: Path | None) -> None:
+        if path is None:
+            return
+        try:
+            resolved = path.resolve()
+        except OSError:
+            return
+        if not any(resolved.is_relative_to(root) for root in self._managed_roots()):
+            return
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            log.warning("could not delete %s", path)
+
     def process(self, job_id: str) -> None:
         job = self.store.claim_job(job_id)
         if job is None:
             return
         upload_path = Path(job.source_path) if job.source_path else None
+        video_path: Path | None = upload_path
         try:
 
             def progress(stage: str, value: float) -> None:
@@ -86,7 +110,7 @@ class WorkerPool:
                 target = str(upload_path)
             else:
                 if self.source is None:
-                    raise FetchError("video fetch is not configured; upload the file instead")
+                    raise FetchError(USER_FETCH_ERROR)
                 source = self.source
                 target = job.url
 
@@ -102,6 +126,7 @@ class WorkerPool:
                 fake_analysis_path=self.fake_analysis_path,
                 stem=job.report_id,
             )
+            video_path = result.video_path or upload_path
             cover = self._save_cover(job_id, job.report_id, result.json_path)
             if cover is not None:
                 self.store.set_cover_path(job_id, cover)
@@ -112,14 +137,13 @@ class WorkerPool:
             )
         except FetchError as exc:
             self.store.mark_failed(job_id, str(exc))
-        except Exception as exc:
-            self.store.mark_failed(job_id, f"analysis failed: {exc}")
+        except Exception:
+            log.exception("analysis failed for job %s", job_id)
+            self.store.mark_failed(job_id, USER_ANALYSIS_ERROR)
         finally:
-            if upload_path is not None:
-                try:
-                    upload_path.unlink(missing_ok=True)
-                except OSError:
-                    log.warning("could not delete upload %s", upload_path)
+            self._cleanup_path(video_path)
+            if upload_path is not None and upload_path != video_path:
+                self._cleanup_path(upload_path)
 
     def _save_cover(self, job_id: str, report_id: str, json_path: Path) -> Path | None:
         try:

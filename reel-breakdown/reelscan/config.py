@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     cta_url: str = "https://www.dreamaspect.co/"
     max_duration_s: float = 180.0
     workers: int = 2
+    trust_proxy: bool = False
     admin_token: str | None = None
     resend_api_key: str | None = None
     email_from: str | None = None
