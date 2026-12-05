@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Email unlock</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#000}a:hover{color:#555}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #8A8A8A; color: #000000; font-family: 'Red Hat Display', Arial, sans-serif; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end">
+<form style="background: #FFFFFF; border-radius: 18px 18px 0 0; padding: 24px 16px 28px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-family: Nohemi, 'Red Hat Display', Arial, sans-serif; font-weight: 500; font-size: 28px; line-height: 1.05; letter-spacing: -0.03em">Unlock the whole vault</h2>
+<p style="margin: 0; font-size: 15px; color: #555555; line-height: 1.4">Every idea, plus DIY steps and methods as they come out. Free.</p>
+<label for="em" style="font-size: 13px; font-weight: 600; margin-top: 4px">Work email</label>
+<input id="em" type="email" placeholder="you@brand.com" style="font-family: 'Red Hat Display', Arial, sans-serif; font-size: 16px; padding: 12px; border: 1px solid #D9D9D9; border-radius: 8px; color: #000000">
+<span style="font-size: 13px; font-weight: 600; margin-top: 4px">You are…</span>
+<div style="border: 1px solid #000000; border-radius: 8px; overflow: hidden; display: flex; flex-direction: column">
+<sc-for list="{{roles}}" as="r" hint-placeholder-count="3">
+<button type="button" style="min-height: 46px; display: flex; justify-content: space-between; align-items: center; padding: 0 14px; border: 0; border-bottom: 1px solid #ECECEC; background: {{r.bg}}; font-family: 'Red Hat Display', Arial, sans-serif; font-size: 15px; color: #000000; text-align: left">
+<span>{{r.label}}</span><span style="font-weight: 700">{{r.mark}}</span>
+</button>
+</sc-for>
+</div>
+<a href="Main.dc.html" style="min-height: 50px; display: flex; align-items: center; justify-content: center; background: #000000; color: #FFFFFF; border-radius: 8px; font-size: 16px; font-weight: 600; text-decoration: none; margin-top: 4px">Unlock</a>
+<a href="Main.dc.html" style="min-height: 44px; display: flex; align-items: center; justify-content: center; font-size: 14px; color: #555555">Or come back tomorrow for 3 more</a>
+</form>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+const pick = 'Marketing lead at a brand';
+return {
+roles: ['Marketing lead at a brand', 'Agency or creator', 'Small brand owner'].map((label) => ({
+label, mark: label === pick ? '✓' : '', bg: label === pick ? '#D8E9FB' : '#FFFFFF'
+}))
+};
+}
+}
+</script>
+</body>
+</html>
