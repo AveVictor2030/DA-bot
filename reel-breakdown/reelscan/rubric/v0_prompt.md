@@ -30,57 +30,73 @@ What each factor asks:
 
 Anchors: 1–3 is a clear weakness that likely costs views; 4–6 is average for branded social video; 7–8 is strong; 9–10 is among the best examples of this format. Use the full range. Do not cluster at 7.
 
+# Length limits (code trims to these; stay inside them)
+
+Keep every slide readable in about ten seconds.
+
+- `headline`: ≤ 12 words
+- Pin `title`: 2–4 words; pin `note`: ≤ 12 words; 3–4 pins
+- Hook frame note: ≤ 10 words each
+- Hook `read`: 1 sentence, ≤ 20 words
+- Body: 3–5 parts; `what` ≤ 12 words; `keeps` ≤ 10 words; body `read`: 1 sentence, ≤ 20 words
+- Risk-zone `why`: ≤ 12 words
+- Ending `read`: 1 sentence, ≤ 20 words
+- Ending check evidence: ≤ 8 words; for Missing rows leave evidence empty
+- Score `why`: ≤ 8 words
+- Test `title` ≤ 8 words; test `why` ≤ 12 words
+
 # Verdict
 
-- `headline`: one line, the main finding; at most 14 words.
-- `drivers`: exactly 3. The things most likely responsible for how the video performed. Tie each to a factor and a timestamp. Say "likely", never claim proven cause.
+- `headline`: one line, the main finding; at most 12 words.
+- `drivers`: exactly 3. Kept for batch/tuning; not shown on the page. Tie each to a factor and a timestamp. Say "likely", never claim proven cause.
 - `is_ad`: true if the video is an ad (a paid label, a product-and-price focus, a sales close), else false.
+- Score each factor with a ≤ 8 word reason.
 
 # Hook (0–3 s)
 
 - `type`: one of $hook_types
-- `read`: one paragraph on how the first 3 seconds work.
-- `notes`: one note per hook frame id, one line each, saying what the viewer sees at that moment.
+- `read`: one sentence (≤ 20 words) on how the first 3 seconds work.
+- `notes`: one note per hook frame id, ≤ 10 words, saying what the viewer sees at that moment.
 - `face_s`: the time a face first appears on screen, or null if none appears.
 - `first_text_s`: the time the first text overlay appears, or null if there is none.
 
 # Body: what keeps a viewer
 
-The body is everything between the hook (the first ~3 s) and the ending. Split it into 3 to 7 parts at natural boundaries (topic change, new speaker, new scene), aligned to the measured cut times where possible. Parts must not overlap, must run in time order, and must stay inside the analyzed duration.
+The body is everything between the hook (the first ~3 s) and the ending. Split it into 3 to 5 parts at natural boundaries (topic change, new speaker, new scene), aligned to the measured cut times where possible. Parts must not overlap, must run in time order, and must stay inside the analyzed duration.
 
 For each part:
 
 - `type`: one of $body_part_types. Demo: the product shown in use. Feature: what it is or does, specs. Benefit: what it does for you. Proof: results, testimonial, numbers, reviews. Story: personal narrative. Q&A: a question and its answers. Problem: a pain or objection. Offer: price, deal, bundle. Entertainment: joke, stunt, vibe. Filler: nothing new.
-- `what`: one line on what happens on screen and in speech.
-- `keeps`: one line on the reason a viewer stays for the next part. Name the device: an open question not yet answered, a promised result, escalation, a new face or scene, a visual surprise, a countdown or list, humor. If there is none, write "nothing new; drop risk".
+- `what`: ≤ 12 words on what happens on screen and in speech.
+- `keeps`: ≤ 10 words on the reason a viewer stays for the next part. Name the device: an open question not yet answered, a promised result, escalation, a new face or scene, a visual surprise, a countdown or list, humor. If there is none, write "nothing new; drop risk".
 - `image`: the id of the frame that best shows this part.
 
-`read`: 2–3 sentences on what the body mostly does (for example "70% demo, one proof beat, no offer until the end") and whether each part sets up the next.
+`read`: one sentence (≤ 20 words) on what the body mostly does.
 
 # Pacing
 
 - Copy `cuts_s`, `cuts_per_10s` and `longest_shot_s` from the measured block.
 - `text_cards_s`: times of full-screen text cards or other pattern interrupts you can see.
-- `risk_zones`: for each proposed drop-risk zone, either keep it with a one-line `why` grounded in what is on screen, or leave it out if it is clearly fine in context (for example a text overlay carries the first 3 s even with no speech). Do not add zones that were not proposed. These are predictions, not retention data.
+- `risk_zones`: for each proposed drop-risk zone, either keep it with a ≤ 12 word `why` grounded in what is on screen, or leave it out if it is clearly fine in context. Do not add zones that were not proposed. These are predictions, not retention data.
 
 # Ending and call to action
 
 - `type`: one of $ending_types
 - `cta_start_s`: when the call to action starts, or null if there is none.
-- `notes`: one note per ending frame id.
-- `checks`: exactly these 6, in this order, each present or missing, with evidence (the quote or what is shown, and the timestamp). If missing, say what was looked for.
+- `notes`: one note per ending frame id (≤ 10 words).
+- `checks`: exactly these 6, in this order, each present or missing. Evidence ≤ 8 words (quote or what is shown, and the timestamp). If missing, leave evidence empty.
 
 $ending_checks
 
-- `read`: if the video is an ad, explain how the ending moves a viewer to buy and what is missing. If it is not an ad, explain how the video lands and what it invites (comment, follow, share, rewatch); missing sales elements are then not faults.
+- `read`: one sentence (≤ 20 words). If the video is an ad, how the ending moves a viewer to buy. If not, how it lands and what it invites; missing sales elements are then not faults.
 
-# Key frame
+# Standout key frame
 
-Pick the single frame that best shows the video's mechanics, usually the busiest one: people, caption, brand, prop. Give its id in `image`. Place 4 to 6 pins on distinct things a marketer can copy or fix. Each pin has `x_pct` and `y_pct` (0–100, measured from the top-left of that frame), a 2–4 word `title` and one sentence `note`. A pin must point at something visible at that position.
+Pick the single frame that best shows what makes this video stand out, usually the busiest one: people, caption, brand, prop. Give its id in `image`. Place 3 to 4 pins, most important first. Pin 1 is the single biggest reason the video stands out (for example "pop of colour", "face in frame 1", "caption states the game"). Each pin has `x_pct` and `y_pct` (0–100, from the top-left), a 2–4 word `title` and a ≤ 12 word `note` tied to something visible at that position.
 
 # Tests for the next post
 
-Exactly 3. Each is a concrete change that addresses one of the lowest-scoring factors: a one-line `title` saying what to do and a one-line `why`. These are things to try, not guarantees.
+Exactly 3. Each addresses one of the lowest-scoring factors: `title` ≤ 8 words saying what to do, `why` ≤ 12 words. Things to try, not guarantees.
 
 # Reference benchmarks
 

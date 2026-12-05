@@ -30,4 +30,4 @@ def test_cli_analyze_and_render(monkeypatch, fixture_video, rubric, tmp_path):
     rerender = tmp_path / "rerender.html"
     assert main(["render", str(report_json), "--out", str(rerender)]) == 0
     assert rerender.is_file()
-    assert "Key frame and next tests" in rerender.read_text(encoding="utf-8")
+    assert "Standout" in rerender.read_text(encoding="utf-8")

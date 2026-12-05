@@ -31,21 +31,27 @@ editing a report after it is made.
 
 ## 3. The report (6 slides)
 
-`reference/report-prototype.html` is the visual reference: same 6 slides, same components and
-styling. Its content is sample data; the layout is what to match.
+`reference/report-prototype.html` is a historical visual reference. Live layout and order follow
+this table (issue #17 overrides older slide names). Keep copy short so each slide reads in about
+ten seconds; word limits live in the prompt and are enforced in `normalize()`.
 
-| # | Slide | Left | Right |
-|---|---|---|---|
-| 01 | **Verdict** | Cover frame | One-line finding as the headline. Stat row: views, engagement rate, vs account median. 8 score bars (highest in black, rest blue). Top 3 likely drivers. |
-| 02 | **Hook (0–3 s)** | Strip of 6 frames at 0.0, 0.5, 1.0, 1.5, 2.0, 2.5 s, each with a timestamp badge and a one-line note | Stat row: face on screen, first spoken word, first text overlay, first cut (seconds). Hook type and one-paragraph read. |
-| 03 | **Body: what keeps a viewer** | — (full width) | The video after the hook and before the ending, split into 3–7 parts. A bar shows the share of runtime by part type. Each part is a row: thumbnail frame, time range, type chip, what happens, and "why you keep watching". Answers "what is the video doing here: explaining features, proving, telling a story?" |
-| 04 | **Pacing** | — (full width) | Timeline 0 → duration: thin black ticks = cuts, thicker blue = text cards/pattern interrupts, shaded bands = predicted drop-risk zones. Stats: cuts, cuts per 10 s, longest shot, text cards. |
-| 05 | **Ending and call to action** | Strip of the last 3 frames with notes; stat row: ending type, time the CTA starts | A checklist of closing elements, each Present/Missing with the evidence (quote + timestamp), then a short read of how the ending turns a viewer into a buyer (ad) or how the video lands (organic). |
-| 06 | **Key frame + next tests** | The key frame with 4–6 numbered pins at x/y % | Numbered notes matching the pins (click a pin ↔ highlight a note). Then 3 "tests for the next post". |
+| # | Tab | Content |
+|---|---|---|
+| 01 | **Standout** | Headline. Three stats (views, engagement rate, vs account median). Key frame with 3–4 numbered pins: each pin is one thing that makes this video stand out (most important first). Pin notes beside/under the frame. Phone order: headline → stats → key frame → pin notes. |
+| 02 | **Hook (0–3 s)** | Strip of 6 frames at 0.0, 0.5, 1.0, 1.5, 2.0, 2.5 s, each with a timestamp badge and a short note. Stat row: face on screen, first spoken word, first text overlay, first cut. Hook type and one-sentence read. |
+| 03 | **Body: what keeps a viewer** | Full width. Body after the hook and before the ending, split into 3–5 parts. Share-of-runtime bar by type. Each part: thumbnail, time range, type chip, what happens, why you keep watching. |
+| 04 | **Pacing** | Full width. Timeline 0 → duration: thin black ticks = cuts, thicker blue = text cards/pattern interrupts, shaded bands = predicted drop-risk zones. Stats: cuts, cuts per 10 s, longest shot, text cards. |
+| 05 | **Ending and call to action** | Strip of the last 3 frames with notes; ending type and CTA start. Checklist Present/Missing (evidence only when Present), then a one-sentence read. |
+| 06 | **Scores and next tests** | Eight score bars (highest in black, rest blue), then 3 tests for the next post. |
+
+`verdict.drivers` stays in the JSON for batch/tuning but is not rendered. No separate cover image
+on slide 01 (the key frame is the picture).
 
 Report rules:
 
-- A horizontal scroll-snap deck: tabs 01–06, Previous/Next buttons, arrow keys, swipe.
+- Deck uses `touch-action: pan-y` and `overflow-x: hidden`. No finger-driven horizontal scrolling.
+  Slides change via tabs, Previous/Next and arrow keys (programmatic `scrollTo`). On slide change,
+  scroll the page so the top of the slide is in view. On phones the tab row is sticky.
 - One self-contained HTML file. Frames embedded as base64 JPEG (≤600 px wide, quality ~70).
   No external images or scripts. Fonts are the only external requests.
 - Persistent footer bar: `DREAM ASPECT · 0X / 06` and a black CTA button (text and link from env).
@@ -217,7 +223,7 @@ Retries: each stage retries once on a transient error; the SDK already retries A
            "face_s": null, "first_word_s": null, "first_text_s": null, "first_cut_s": null},
   "body": {"read": "",
            "parts": [{"start_s": 0, "end_s": 0, "type": "", "what": "", "keeps": "",
-                      "image": "frame id"}],                            // 3–7, types in RUBRIC_V0
+                      "image": "frame id"}],                            // 3–5 new; ≤7 load old
            "type_share": {"Demo": 0.4}},                                // measured from parts
   "pacing": {"cuts_s": [], "cuts_per_10s": 0.0, "longest_shot_s": 0.0,
              "text_cards_s": [], "risk_zones": [{"start_s": 0, "end_s": 0, "why": ""}]},
@@ -225,7 +231,7 @@ Retries: each stage retries once on a transient error; the SDK already retries A
              "frames": [{"t": 0.0, "note": "", "image": "frame id"}],   // 3 items
              "checks": [{"name": "Spoken ask", "present": true, "evidence": ""}]},  // 6, RUBRIC_V0
   "key_frame": {"t": 0.0, "image": "frame id",
-                "pins": [{"x_pct": 0, "y_pct": 0, "title": "", "note": ""}]},  // 4–6
+                "pins": [{"x_pct": 0, "y_pct": 0, "title": "", "note": ""}]},  // 3–4 new; ≤6 load old
   "tests": [{"title": "", "why": ""}],                                         // 3
   "transcript": [{"start_s": 0.0, "end_s": 0.0, "text": ""}]
 }

@@ -165,7 +165,7 @@ class Pin(BaseModel):
 class KeyFrame(BaseModel):
     t: float
     image: str
-    pins: list[Pin] = Field(min_length=4, max_length=6)
+    pins: list[Pin] = Field(min_length=3, max_length=6)
 
 
 class NextTest(BaseModel):

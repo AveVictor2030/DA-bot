@@ -32,16 +32,15 @@ nav button{font:600 14px "Red Hat Display",Arial,sans-serif;padding:10px 14px;mi
 nav button span{color:var(--soft);margin-right:6px}
 nav button[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 nav button[aria-current=true] span{color:var(--blue)}
-.deck{display:flex;align-items:flex-start;transition:height .25s;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;touch-action:pan-x}
+.deck{display:flex;align-items:flex-start;transition:height .25s;overflow-x:hidden;scrollbar-width:none;touch-action:pan-y}
 .deck::-webkit-scrollbar{display:none}
-.slide{flex:0 0 100%;scroll-snap-align:start;padding-block:26px 30px}
+.slide{flex:0 0 100%;padding-block:26px 30px}
 .sl{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:clamp(20px,4vw,56px);align-items:start}
-.verdict.sl{grid-template-columns:minmax(0,4fr) minmax(0,6fr);grid-template-areas:"cover head" "cover stats" "cover bars" "cover drivers"}
-.verdict .v-cover{grid-area:cover}
-.verdict .v-head{grid-area:head}
-.verdict .v-stats{grid-area:stats}
-.verdict .v-bars{grid-area:bars}
-.verdict .v-drivers{grid-area:drivers}
+.standout.sl{grid-template-columns:minmax(0,4fr) minmax(0,6fr);grid-template-areas:"cover head" "cover stats" "cover notes"}
+.standout .s-cover{grid-area:cover}
+.standout .s-head{grid-area:head}
+.standout .s-stats{grid-area:stats}
+.standout .s-notes{grid-area:notes}
 .frame{position:relative;border-radius:10px;overflow:hidden;aspect-ratio:var(--video-ar,9/16);background:var(--off);border:1px solid var(--line)}
 .strip .frame,.seg .frame{aspect-ratio:9/16;border-radius:6px}
 .ts{position:absolute;left:10px;top:10px;background:#000;color:#fff;font:700 12px "Red Hat Display",Arial,sans-serif;padding:3px 8px;border-radius:3px;font-variant-numeric:tabular-nums}
@@ -98,17 +97,16 @@ ol.notes .n{width:26px;height:26px;border-radius:50%;background:var(--blue);colo
 .ctrl button.ghost{background:transparent;color:var(--ink)}
 .ctrl button:disabled{opacity:.3;cursor:default}
 .wm{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap}
-@media(max-width:820px){.sl{grid-template-columns:minmax(0,1fr)}.sl>.frame,.sl>.fwrap,.verdict .v-cover{max-width:420px}.verdict.sl{grid-template-areas:"cover" "head" "stats" "bars" "drivers";justify-items:start}.strip{grid-template-columns:repeat(3,minmax(0,1fr))}.seg{grid-template-columns:48px minmax(0,1fr)}.seg .frame{grid-row:1/span 3}.seg time{grid-column:2}.seg>div:not(.frame){grid-column:2}.row{grid-template-columns:minmax(0,1fr) auto}.row em{grid-column:2}.row span{grid-column:1/-1;grid-row:2}}
+@media(max-width:820px){.sl{grid-template-columns:minmax(0,1fr)}.sl>.frame,.sl>.fwrap,.standout .s-cover{max-width:420px}.standout.sl{grid-template-areas:"cover" "head" "stats" "notes";justify-items:start}.strip{grid-template-columns:repeat(3,minmax(0,1fr))}.seg{grid-template-columns:48px minmax(0,1fr)}.seg .frame{grid-row:1/span 3}.seg time{grid-column:2}.seg>div:not(.frame){grid-column:2}.row{grid-template-columns:minmax(0,1fr) auto}.row em{grid-column:2}.row span{grid-column:1/-1;grid-row:2}}
 @media(max-width:640px){
+#tabs{position:sticky;top:0;z-index:30;background:var(--bg);padding:10px 0 8px;margin-top:0;border-bottom:1px solid var(--line)}
 .frame.hero{max-height:38vh;width:min(100%,calc(38vh * var(--video-ar-w,9) / var(--video-ar-h,16)));margin-inline:auto}
-.verdict.sl{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;grid-template-areas:"head" "stats" "cover" "bars" "drivers";justify-items:stretch}
-.verdict .v-cover{grid-area:cover;max-width:none;justify-self:center}
-.verdict .v-head{grid-area:head}
-.verdict .v-stats{grid-area:stats;margin-bottom:0;width:100%;grid-template-columns:repeat(3,minmax(0,1fr))}
-.verdict .v-bars{grid-area:bars;width:100%}
-.verdict .v-drivers{grid-area:drivers;margin-top:0;width:100%}
-.verdict h2{font-size:23px;letter-spacing:-.01em;line-height:1.25;margin-bottom:8px}
-.verdict .lead{display:none}
+.standout.sl{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;grid-template-areas:"head" "stats" "cover" "notes";justify-items:stretch}
+.standout .s-cover{grid-area:cover;max-width:none;justify-self:center}
+.standout .s-head{grid-area:head}
+.standout .s-stats{grid-area:stats;margin-bottom:0;width:100%;grid-template-columns:repeat(3,minmax(0,1fr))}
+.standout .s-notes{grid-area:notes;width:100%}
+.standout h2{font-size:23px;letter-spacing:-.01em;line-height:1.25;margin-bottom:8px}
 .stat{padding:12px 8px}
 .stat strong{font-size:18px}
 .bar{grid-template-columns:7em minmax(0,1fr) 2em;gap:8px;width:100%}
@@ -134,34 +132,29 @@ ol.notes .n{width:26px;height:26px;border-radius:50%;background:var(--blue);colo
 <main class="wrap">
 <div class="deck" id="deck" tabindex="0" aria-label="Breakdown slides">
 
-<section class="slide" data-name="Verdict">
-  <div class="sl verdict">
-    <div class="frame hero v-cover"><img alt="Cover frame" src="{{ frame_map[report.key_frame.image] }}"><span class="ts">Cover</span></div>
-    <div class="v-head">
-      <div class="kick"><b>01</b><span class="lab">Verdict</span><span class="tag real">our read</span></div>
-      <h2>{{ report.verdict.headline }}</h2>
-      <p class="lead">Measured public metrics on top. The score bars and likely drivers are our read from the frames, transcript and rubric.</p>
+<section class="slide" data-name="Standout">
+  <div class="sl standout">
+    <div class="frame hero s-cover" id="kf">
+      <img alt="Key frame" src="{{ frame_map[report.key_frame.image] }}">
+      <span class="ts">{{ fmt_time(report.key_frame.t) }}</span>
+      {% for pin in display_pins %}
+      <button class="pin" data-p="{{ loop.index0 }}" style="left:{{ pin.x_pct }}%;top:{{ pin.y_pct }}%" aria-label="{{ pin.title }}">{{ loop.index }}</button>
+      {% endfor %}
     </div>
-    <div class="stats v-stats">
+    <div class="s-head">
+      <div class="kick"><b>01</b><span class="lab">Standout</span><span class="tag real">our read</span></div>
+      <h2>{{ report.verdict.headline }}</h2>
+    </div>
+    <div class="stats s-stats">
       <div class="stat"><strong>{{ fmt_int(report.metrics.views) }}</strong><small>Views</small></div>
       <div class="stat"><strong>{{ fmt_pct(report.metrics.engagement_rate) }}</strong><small>Engagement rate</small></div>
       <div class="stat"><strong>{{ fmt_vs_median(report.metrics.vs_median_pct) }}</strong><small>vs account median</small></div>
     </div>
-    <div class="bars v-bars">
-      {% for score in report.verdict.scores %}
-      <div class="bar">
-        <span>{{ score.factor }}</span>
-        <div class="trk"><i class="{{ 'top' if loop.index0 == score_top_index else '' }}" style="width:{{ score.score * 10 }}%"></i></div>
-        <b>{{ score.score }}</b>
-      </div>
+    <ol class="notes s-notes" id="notes">
+      {% for pin in report.key_frame.pins %}
+      <li data-p="{{ loop.index0 }}"><span class="n">{{ loop.index }}</span><div><h3>{{ pin.title }}</h3><p>{{ pin.note }}</p></div></li>
       {% endfor %}
-    </div>
-    <div class="rows v-drivers" style="margin-top:18px">
-      {% for driver in report.verdict.drivers %}
-      <div class="row"><b>Likely driver {{ loop.index }}</b><span>{{ driver }}</span><em class="y">Our read</em></div>
-      {% endfor %}
-      <div class="row"><b>Ad read</b><span>{{ "Ad" if report.verdict.is_ad else "Organic post" }}</span><em class="y">Our read</em></div>
-    </div>
+    </ol>
   </div>
 </section>
 
@@ -222,8 +215,7 @@ ol.notes .n{width:26px;height:26px;border-radius:50%;background:var(--blue);colo
 <section class="slide" data-name="Pacing">
   <div>
     <div class="kick"><b>04</b><span class="lab">Pacing</span><span class="tag">predicted</span></div>
-    <h2>Cuts, pattern interrupts and predicted drop-risk zones</h2>
-    <p class="lead">Black ticks are measured cuts. Blue marks are model-judged text cards or pattern interrupts. Shaded bands are predicted drop-risk zones, not retention data.</p>
+    <h2>Cuts, interrupts and drop-risk zones</h2>
     <div class="tl">
       {% for band in timeline_risks %}
       <div class="risk" style="left:{{ band.left_pct }}%;width:{{ band.width_pct }}%"></div>
@@ -271,41 +263,38 @@ ol.notes .n{width:26px;height:26px;border-radius:50%;background:var(--blue);colo
     </div>
     <div>
       <div class="kick"><b>05</b><span class="lab">Ending and call to action</span><span class="tag real">our read</span></div>
-      <h2>How it ends, and what it asks the viewer to do</h2>
+      <h2>How it ends, and what it asks</h2>
       <p class="lead">{{ report.ending.read }}</p>
       <div class="rows">
         {% for check in report.ending.checks %}
-        <div class="row"><b>{{ check.name }}</b><em class="{{ 'y' if check.present else '' }}">{{ 'Present' if check.present else 'Missing' }}</em><span>{{ check.evidence }}</span></div>
+        <div class="row"><b>{{ check.name }}</b><em class="{{ 'y' if check.present else '' }}">{{ 'Present' if check.present else 'Missing' }}</em>{% if check.evidence %}<span>{{ check.evidence }}</span>{% endif %}</div>
         {% endfor %}
       </div>
     </div>
   </div>
 </section>
 
-<section class="slide" data-name="Key frame">
-  <div class="sl">
-    <div class="frame hero" id="kf">
-      <img alt="Key frame" src="{{ frame_map[report.key_frame.image] }}">
-      <span class="ts">{{ fmt_time(report.key_frame.t) }}</span>
-      {% for pin in display_pins %}
-      <button class="pin" data-p="{{ loop.index0 }}" style="left:{{ pin.x_pct }}%;top:{{ pin.y_pct }}%" aria-label="{{ pin.title }}">{{ loop.index }}</button>
+<section class="slide" data-name="Scores and next tests">
+  <div>
+    <div class="kick"><b>06</b><span class="lab">Scores and next tests</span><span class="tag real">our read</span></div>
+    <h2>Scores and what to try next</h2>
+    <div class="bars" style="margin-bottom:18px">
+      {% for score in report.verdict.scores %}
+      <div class="bar">
+        <span>{{ score.factor }}</span>
+        <div class="trk"><i class="{{ 'top' if loop.index0 == score_top_index else '' }}" style="width:{{ score.score * 10 }}%"></i></div>
+        <b>{{ score.score }}</b>
+      </div>
       {% endfor %}
     </div>
-    <div>
-      <div class="kick"><b>06</b><span class="lab">Key frame and next tests</span><span class="tag real">our read</span></div>
-      <h2>What the busiest frame shows</h2>
-      <p class="lead">Tap a pin or a note. The pins and notes are model-judged, then clamped and validated in code.</p>
-      <ol class="notes" id="notes">
-        {% for pin in report.key_frame.pins %}
-        <li data-p="{{ loop.index0 }}"><span class="n">{{ loop.index }}</span><div><h3>{{ pin.title }}</h3><p>{{ pin.note }}</p></div></li>
-        {% endfor %}
-      </ol>
-      <div class="lab" style="margin:26px 0 4px">Three changes to test on the next post</div>
-      <div class="next">
-        {% for test in report.tests %}
-        <div><b>{{ loop.index }}</b><div><h3>{{ test.title }}</h3><p>{{ test.why }}</p></div></div>
-        {% endfor %}
-      </div>
+    <div class="rows" style="margin-bottom:18px">
+      <div class="row"><b>Ad read</b><span>{{ "Ad" if report.verdict.is_ad else "Organic post" }}</span><em class="y">Our read</em></div>
+    </div>
+    <div class="lab" style="margin:8px 0 4px">Three changes to test on the next post</div>
+    <div class="next">
+      {% for test in report.tests %}
+      <div><b>{{ loop.index }}</b><div><h3>{{ test.title }}</h3><p>{{ test.why }}</p></div></div>
+      {% endfor %}
     </div>
   </div>
 </section>
@@ -320,14 +309,19 @@ const deck=document.getElementById('deck'),slides=[...deck.children],tabs=docume
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 tabs.innerHTML=slides.map((s,i)=>`<button data-i="${i}"><span>0${i+1}</span><em>${esc(s.dataset.name)}</em></button>`).join('');
 let cur=0;
-const go=i=>{i=Math.max(0,Math.min(slides.length-1,i));deck.scrollTo({left:slides[i].offsetLeft-deck.offsetLeft,behavior:'smooth'})};
 const mark=i=>{if(!(i>=0))return;cur=i;deck.style.height=slides[i].offsetHeight+'px';[...tabs.children].forEach((b,j)=>{if(j===i)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')});document.getElementById('cnt').textContent=`0${i+1} / 0${slides.length}`;document.getElementById('prev').disabled=i===0;document.getElementById('nextb').disabled=i===slides.length-1};
+const go=i=>{
+  i=Math.max(0,Math.min(slides.length-1,i));
+  deck.scrollTo({left:slides[i].offsetLeft-deck.offsetLeft,behavior:'instant'});
+  mark(i);
+  const top=slides[i].getBoundingClientRect().top+window.scrollY-12;
+  window.scrollTo({top:Math.max(0,top),behavior:'smooth'});
+};
 tabs.onclick=e=>{const b=e.target.closest('button');if(b)go(+b.dataset.i)};
 document.getElementById('prev').onclick=()=>go(cur-1);
 document.getElementById('nextb').onclick=()=>go(cur+1);
 document.getElementById('cta').onclick=e=>e.stopPropagation();
 document.addEventListener('keydown',e=>{if(e.target.closest('input,textarea'))return;if(e.key==='ArrowRight'){e.preventDefault();go(cur+1)}if(e.key==='ArrowLeft'){e.preventDefault();go(cur-1)}});
-let raf;deck.addEventListener('scroll',()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{const x=deck.scrollLeft;let b=0;slides.forEach((s,j)=>{if(Math.abs(s.offsetLeft-deck.offsetLeft-x)<Math.abs(slides[b].offsetLeft-deck.offsetLeft-x))b=j});mark(b)})});
 mark(0);let lw=deck.clientWidth;new ResizeObserver(()=>{if(deck.clientWidth===lw)return;lw=deck.clientWidth;const k=cur;deck.scrollTo({left:slides[k].offsetLeft-deck.offsetLeft,behavior:'instant'});mark(k)}).observe(deck);
 const kf=document.getElementById('kf'),notes=document.getElementById('notes');
 if(kf&&notes){const sel=i=>{kf.querySelectorAll('.pin').forEach(b=>b.classList.toggle('on',+b.dataset.p===i));notes.querySelectorAll('li').forEach(l=>l.classList.toggle('on',+l.dataset.p===i))};kf.onclick=e=>{const b=e.target.closest('.pin');if(b)sel(+b.dataset.p)};notes.onclick=e=>{const l=e.target.closest('li');if(l)sel(+l.dataset.p)};sel(0)}

@@ -20,6 +20,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Install package
         run: pip install -e ".[dev]"
+      - name: Install Playwright Chromium
+        run: playwright install --with-deps chromium
       - name: Ruff
         run: |
           ruff check .
